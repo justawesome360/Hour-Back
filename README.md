@@ -1,11 +1,11 @@
-# Hour Back for Android
+# "Hour Back" for Android
 
 Are you like me and keep getting distracted by apps on your phone?
 Are you frustrated with current distraction blocker apps that lack the features you need
 Are you annoyed by distraction blocker apps that cost too much money ($20 a month for an app!?!?!? That's ridiculous!)
 Are you annoyed by distraction blocker apps that spy on you and harvest all your data from your phone?
 
-If you answered yes to any of those questions, then Hour Back is for you!
+If you answered yes to any of those questions, then "Hour Back" is for you!
 
 This app is 100% free and open source (as much as Google will let it be that is), never harvests your data, and will have more features than any of those crappy spyware $20 a month apps.
 
