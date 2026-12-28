@@ -43,15 +43,13 @@ As we update the app we will introduce features to make you have to do things to
 
 To download the latest version, do NOT download the source code. Unless you wanna compile the app yourself from scratch that is. Go to the releases page, go to the latest release (or an earlier release if you want, your choice), and download the apk from the link that is included in the release's description. Do NOT download the source code (unless you just want to audit it that is).
 
-# Utility
+# Other:
 
 Enable **Hour Back app limiter** under Android Accessibility settings to use app limits. Some phones put sideloaded apps' accessibility access behind **Allow restricted settings** in the app's system info menu. Hour Back uses foreground app identifiers and does not request access to screen contents. The limiter tracks ordinary foreground app use and can be turned off in Android settings.
 
 On your first alert, Android asks for exact alarm access and the permissions needed for your selected delivery methods. Popups use **Display over other apps**. They appear over apps when the phone is unlocked, and Hour Back can use a notification when a popup cannot be displayed. Alarm audio follows the device's alarm volume and notification chimes follow the device's notification volume. Android applies its own background and Do Not Disturb rules.
 
 The app supports Android 6.0 (API 23) and later.
-
-## Build
 
 Install a JDK, Android SDK Platform 35, Android SDK Build Tools 35.0.0, and the `zip` utility. Set `ANDROID_HOME` to the SDK directory, `APK_KEYSTORE` to your signing keystore file, and `APK_KEY_ALIAS` to the signing key alias. Run `./build.sh` and enter your signing password when prompted. The signed APK is written to `build/hour-back-1.1.0-prototype.1.apk`.
 
