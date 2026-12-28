@@ -7,9 +7,7 @@ Are you annoyed by distraction blocker apps that spy on you and harvest all your
 
 If you answered yes to any of those questions, then "Hour Back" is for you!
 
-This app is 100% free and open source (as much as Google will let it be that is), never harvests your data, and will have more features than any of those crappy spyware $20 a month apps.
-
-At least... once it's finished. Which it is not...
+This app is 100% free and open source (as much as Google will let it be that is), never harvests your data, and will have more features than any of those crappy spyware $20 a month apps. Once it's finished that is.
 
 ## Prototype
 
