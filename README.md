@@ -9,6 +9,30 @@ If you answered yes to any of those questions, then "Hour Back" is for you!
 
 This app is 100% free and open source, never harvests your data, and will have more features than any of those crappy spyware $20 a month apps. Once it's finished that is.
 
+It currently features the following:
+
+# Time Limits
+
+Allows you to set up time limits on your apps, you can have time limits for individual apps, or a group of apps. So for example you can have all your social media apps in one group so you can't just hop over to another social media app when one hits the limit, because they share the same limit.
+
+Also allows the ability to pause time limits in case you need to use an app for a moment that normally is limited. You can pause it before it locks, or pause it after the lock is on. There is also a setting you can enable to block the ability to pause a time limit while it is active.
+
+# Reminder
+
+You can add reminders to make sure that you're getting everything done you need to get done. It's not enough to block distractions, but you also need to remember what you had to do.
+
+You can snooze reminders, or "complete" them to turn them off.
+
+# Alarm
+
+We also plan to have an intricate alarm system, not only for waking up in the morning, but it can also be used for daily/weekly/monthly routine reminders.
+
+# Emergency Unlock
+
+Also added the ability to emergency unlock time limiters if you enabled the "block pausing while this app is active" feature. This turns off app limits if you have to use them urgently for whatever reason. 
+
+As we update the app we will introduce features to make you have to do things to use the emergency unlock, like entering 20 random letters to be allowed to turn on emergency unlock. But for right now you can just click it with no constraints.
+
 ## Download
 
 To download the latest version, do NOT download the source code. Unless you wanna compile the app yourself from scratch that is. Go to the releases page, go to the latest release (or an earlier release if you want, your choice), and download the apk from the link that is included in the release's description. Do NOT download the source code (unless you just want to audit it that is).
