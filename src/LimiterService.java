@@ -3,11 +3,9 @@ package com.justawesome360.comingsoon;
 import android.accessibilityservice.AccessibilityService;
 import android.app.KeyguardManager;
 import android.content.BroadcastReceiver;
-import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -15,25 +13,34 @@ import android.os.PowerManager;
 import android.os.SystemClock;
 import android.view.accessibility.AccessibilityEvent;
 import android.widget.Toast;
-import java.util.LinkedHashMap;
-import java.util.Map;
 
 public final class LimiterService extends AccessibilityService {
+    private static final String PREFERRED_CHANGED = "android.intent.action.ACTION_PREFERRED_ACTIVITY_CHANGED";
     static boolean connected;
-    private static final long TICK = 1_000L;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final Map<ComponentName, Boolean> activities = new LinkedHashMap<ComponentName, Boolean>() {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<ComponentName, Boolean> eldest) {
-            return size() > 128;
-        }
-    };
     private Store store;
     private String foreground;
     private String beforeLock;
+    private ScreenContext screens;
+    private BlockPopup popup;
     private long sampledAt;
-    private long lastNotice;
+    private long sentHomeAt;
+    private Limiter pendingBlock;
     private boolean registered;
+    private boolean reminded;
+    private boolean homePending;
+    private final Runnable checkHome = () -> {
+        homePending = false;
+        if (interactive() && ScreenContext.HOME.equals(foreground)) {
+            Limiter pending = pendingBlock;
+            pendingBlock = null;
+            long now = System.currentTimeMillis();
+            if (pending != null && pending.blocked(now) && !store.unlocked(now) && !popup.visible()) {
+                popup.show(pending, false);
+            }
+            enforce();
+        }
+    };
     private final Runnable timer = new Runnable() {
         @Override
         public void run() {
@@ -41,18 +48,47 @@ public final class LimiterService extends AccessibilityService {
                 sample();
                 enforce();
             } else {
+                popup.close();
                 sampledAt = SystemClock.elapsedRealtime();
             }
-            handler.postDelayed(this, TICK);
+            handler.postDelayed(this, 1_000L);
         }
     };
     private final BroadcastReceiver screen = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
+            String action = intent.getAction();
+            if (Intent.ACTION_CLOSE_SYSTEM_DIALOGS.equals(action)) {
+                String reason = intent.getStringExtra("reason");
+                if ("recentapps".equals(reason)) {
+                    transition(Limiter.RECENTS);
+                } else if ("homekey".equals(reason)) {
+                    // Ignore only the Home broadcast we requested to exit a blocked app.
+                    if (sentHomeAt != 0 && SystemClock.elapsedRealtime() - sentHomeAt < 3_000) {
+                        sentHomeAt = 0;
+                        return;
+                    }
+                    if (popup.visible()) {
+                        popup.close();
+                        if (ScreenContext.HOME.equals(foreground)) {
+                            onPopupDismissed();
+                            return;
+                        }
+                    }
+                    transition(ScreenContext.HOME);
+                }
+                return;
+            }
+            if (PREFERRED_CHANGED.equals(action)) {
+                screens = new ScreenContext(context);
+                return;
+            }
+            if (Intent.ACTION_SCREEN_OFF.equals(action)) {
                 sample();
+                pendingBlock = null;
                 beforeLock = foreground;
                 foreground = null;
+                popup.close();
             } else if (interactive() && foreground == null) {
                 foreground = beforeLock;
             }
@@ -66,12 +102,19 @@ public final class LimiterService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         store = Store.get(this);
+        if (popup != null) {
+            popup.close();
+        }
+        popup = new BlockPopup(this, store);
+        screens = new ScreenContext(this);
         connected = true;
         sampledAt = SystemClock.elapsedRealtime();
         if (!registered) {
             IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
             filter.addAction(Intent.ACTION_SCREEN_ON);
             filter.addAction(Intent.ACTION_USER_PRESENT);
+            filter.addAction(Intent.ACTION_CLOSE_SYSTEM_DIALOGS);
+            filter.addAction(PREFERRED_CHANGED);
             if (Build.VERSION.SDK_INT >= 33) {
                 registerReceiver(screen, filter, Context.RECEIVER_NOT_EXPORTED);
             } else {
@@ -80,7 +123,7 @@ public final class LimiterService extends AccessibilityService {
             registered = true;
         }
         handler.removeCallbacks(timer);
-        handler.postDelayed(timer, TICK);
+        handler.postDelayed(timer, 1_000L);
     }
 
     private boolean interactive() {
@@ -93,78 +136,130 @@ public final class LimiterService extends AccessibilityService {
         if (store == null || event.getPackageName() == null || event.getClassName() == null || !interactive()) {
             return;
         }
-        String pkg = event.getPackageName().toString();
-        if (!pkg.equals(foreground) && !isActivity(pkg, event.getClassName().toString())) {
-            return;
+        String next = screens.identify(event);
+        if (next != null) {
+            transition(next);
         }
+    }
+
+    private void transition(String next) {
         sample();
-        foreground = pkg;
+        boolean changed = !next.equals(foreground);
+        foreground = next;
+        if (changed) {
+            reminded = false;
+            // A launcher can announce its own activity briefly while switching to Overview.
+            handler.removeCallbacks(checkHome);
+            homePending = ScreenContext.HOME.equals(next);
+            if (homePending) {
+                handler.postDelayed(checkHome, 400);
+            } else {
+                pendingBlock = null;
+                popup.close();
+            }
+        }
         enforce();
     }
 
-    private boolean isActivity(String pkg, String className) {
-        ComponentName component = new ComponentName(pkg, className);
-        Boolean known = activities.get(component);
-        if (known != null) {
-            return known;
-        }
-        boolean found;
-        try {
-            getPackageManager().getActivityInfo(component, 0);
-            found = true;
-        } catch (PackageManager.NameNotFoundException ignored) {
-            found = false;
-        }
-        activities.put(component, found);
-        return found;
+    private Limiter blocking(long now) {
+        return FocusPolicy.blocking(store.limiters.values(), foreground, ScreenContext.HOME.equals(foreground),
+            now, store.unlockUntil);
     }
 
     private void sample() {
         long realtime = SystemClock.elapsedRealtime();
         long elapsed = realtime - sampledAt;
         sampledAt = realtime;
-        if (foreground == null || elapsed <= 0) {
-            return;
-        }
         long now = System.currentTimeMillis();
-        if (blockedRule(now) != null) {
+        if (foreground == null || elapsed <= 0 || store.unlocked(now) || blocking(now) != null) {
             return;
         }
         boolean changed = false;
         for (Limiter limiter : store.limiters.values()) {
             long activeSince = Math.max(now - elapsed, Math.max(limiter.pauseUntil, limiter.blockUntil));
-            changed |= limiter.count(foreground, now - activeSince, now);
+            activeSince = Math.max(activeSince, store.unlockUntil);
+            boolean counted = limiter.count(foreground, now - activeSince, now);
+            changed |= counted;
+            if (counted && Limiter.RECENTS.equals(foreground) && limiter.blocked(now)) {
+                Toast.makeText(this, "Time limit active · " + limiter.title, Toast.LENGTH_SHORT).show();
+            }
         }
         if (changed) {
             store.saveLimiters();
         }
     }
 
-    private Limiter blockedRule(long now) {
-        for (Limiter candidate : store.limiters.values()) {
-            if (candidate.blocked(now) && candidate.packages.contains(foreground)) {
-                return candidate;
-            }
-        }
-        return null;
-    }
-
     private void enforce() {
         long now = System.currentTimeMillis();
-        Limiter limiter = blockedRule(now);
-        if (limiter == null || Apps.protectedPackages(this).contains(foreground)) {
+        popup.update(now);
+        if (store.unlocked(now) || foreground == null || Limiter.RECENTS.equals(foreground)) {
+            return;
+        }
+        if (ScreenContext.SETTINGS.equals(foreground)) {
+            if (store.warnInSettings && !reminded) {
+                for (Limiter rule : store.limiters.values()) {
+                    if (rule.blocked(now)) {
+                        reminded = true;
+                        popup.show(rule, true);
+                        break;
+                    }
+                }
+            }
+            return;
+        }
+        Limiter rule = blocking(now);
+        if (rule == null || screens.protectedApp(foreground)) {
+            return;
+        }
+        if (ScreenContext.HOME.equals(foreground)) {
+            if (!homePending && !popup.visible() && !EmergencyActivity.visible
+                    && !AlertActivity.visible && !MainActivity.visible) {
+                popup.show(rule, false);
+            }
             return;
         }
         if (performGlobalAction(GLOBAL_ACTION_HOME)) {
-            foreground = null;
+            sentHomeAt = SystemClock.elapsedRealtime();
+            foreground = ScreenContext.HOME;
             beforeLock = null;
+            // Let the launcher take focus before attaching the dialog, so the
+            // navigation itself cannot close it or steal focus from its buttons.
+            pendingBlock = rule;
+            homePending = true;
+            handler.removeCallbacks(checkHome);
+            handler.postDelayed(checkHome, 300);
+            return;
         }
-        long realtime = SystemClock.elapsedRealtime();
-        if (realtime - lastNotice > 2_000 || lastNotice == 0) {
-            lastNotice = realtime;
-            Toast.makeText(this, limiter.title + " · blocked for "
-                + Ui.duration(limiter.blockUntil - now), Toast.LENGTH_SHORT).show();
+        if (!popup.visible()) {
+            popup.show(rule, false);
         }
+    }
+
+    void onPopupDismissed() {
+        if (ScreenContext.HOME.equals(foreground) && blocking(System.currentTimeMillis()) != null) {
+            openHourBack(null, "view");
+        }
+    }
+
+    // A timer tick can run before Android announces a newly launched activity.
+    // Don't put a second Home dialog over it while the switch is in flight.
+    void leavingPopup() {
+        if (ScreenContext.HOME.equals(foreground)) {
+            pendingBlock = null;
+            homePending = true;
+            handler.removeCallbacks(checkHome);
+            handler.postDelayed(checkHome, 2_000);
+        }
+    }
+
+    void openHourBack(String id, String control) {
+        leavingPopup();
+        Intent intent = new Intent(this, MainActivity.class)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        if (id != null) {
+            intent.putExtra("limiter", id).putExtra("control", control);
+        }
+        startActivity(intent);
     }
 
     @Override public void onInterrupt() {}
@@ -172,7 +267,10 @@ public final class LimiterService extends AccessibilityService {
     @Override
     public void onDestroy() {
         connected = false;
-        handler.removeCallbacks(timer);
+        handler.removeCallbacksAndMessages(null);
+        if (popup != null) {
+            popup.close();
+        }
         if (registered) {
             unregisterReceiver(screen);
         }

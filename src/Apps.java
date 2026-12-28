@@ -24,6 +24,7 @@ final class Apps {
         excluded.add("com.android.settings");
         excluded.add("com.android.systemui");
         excluded.add("com.android.phone");
+        excludeHandlers(context, excluded, new Intent(android.provider.Settings.ACTION_SETTINGS));
         excludeHandlers(context, excluded, new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME));
         excludeHandlers(context, excluded, new Intent(Intent.ACTION_DIAL, Uri.parse("tel:")));
         return excluded;
@@ -36,19 +37,30 @@ final class Apps {
     }
 
     static Map<String, String> selectable(Context context) {
+        return listed(context, protectedPackages(context));
+    }
+
+    static Map<String, String> launchable(Context context) {
+        return listed(context, Collections.emptySet());
+    }
+
+    private static Map<String, String> listed(Context context, Set<String> excluded) {
         PackageManager manager = context.getPackageManager();
         Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        Set<String> excluded = protectedPackages(context);
         Map<String, String> labels = new LinkedHashMap<>();
-        List<ResolveInfo> items = new ArrayList<>(manager.queryIntentActivities(launcher, 0));
-        Collator collator = Collator.getInstance();
-        Collections.sort(items, (first, second) -> collator.compare(first.loadLabel(manager).toString(), second.loadLabel(manager).toString()));
-        for (ResolveInfo item : items) {
+        for (ResolveInfo item : manager.queryIntentActivities(launcher, 0)) {
             String name = item.activityInfo.packageName;
             if (!excluded.contains(name) && !labels.containsKey(name)) {
                 labels.put(name, item.loadLabel(manager).toString());
             }
         }
-        return labels;
+        List<String> items = new ArrayList<>(labels.keySet());
+        Collator collator = Collator.getInstance();
+        Collections.sort(items, (first, second) -> collator.compare(labels.get(first), labels.get(second)));
+        Map<String, String> sorted = new LinkedHashMap<>();
+        for (String name : items) {
+            sorted.put(name, labels.get(name));
+        }
+        return sorted;
     }
 }

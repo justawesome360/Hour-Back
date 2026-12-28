@@ -65,10 +65,9 @@ final class AlertPanel {
         });
         Ui.add(view, cancel, 0);
         if (overlay) {
-            Ui.add(view, Ui.button(context, "Emergency unlock", () -> {
-                Alerts.emergency(context);
-                onAction.run();
-            }), 4);
+            view.setFocusableInTouchMode(true);
+            Backdrop.apply(view);
+            Ui.add(view, Ui.button(context, "Emergency unlock", () -> Emergency.request(context)), 4);
         }
         update();
     }

@@ -159,7 +159,9 @@ public final class AlertService extends Service {
         if (chimeId != 0 && tone == null) {
             startChime();
         }
-        updatePopup(keepPopup && !MainActivity.visible && Alerts.overlayAvailable(this) ? popup : null);
+        boolean canShow = keepPopup && !EmergencyActivity.visible && !AlertActivity.visible
+            && !MainActivity.showing(popup) && Alerts.overlayAvailable(this);
+        updatePopup(canShow ? popup : null);
         if (sound || keepPopup) {
             handler.postDelayed(update, 400);
         } else {

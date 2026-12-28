@@ -22,7 +22,9 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
-import android.widget.ArrayAdapter;
+import static com.justawesome360.comingsoon.Forms.field;
+import static com.justawesome360.comingsoon.Forms.check;
+import static com.justawesome360.comingsoon.Forms.spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.util.ArrayList;
@@ -35,13 +37,23 @@ import java.util.UUID;
 
 public final class MainActivity extends Activity {
     static boolean visible;
+    private static int shownTab;
+
+    static boolean showing(Signal signal) {
+        return visible && shownTab == (signal.alarm ? ALARMS : REMINDERS);
+    }
+
+    private static final int SETTINGS = 3;
+    private LinearLayout root;
+    private Backdrop.Picker picker;
+    private Button emergency;
     private static final int LIMITERS = 0;
     private static final int REMINDERS = 1;
     private static final int ALARMS = 2;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ArrayList<AlertPanel> activePanels = new ArrayList<>();
     private final ArrayList<Runnable> meters = new ArrayList<>();
-    private final Button[] navigation = new Button[3];
+    private final Button[] navigation = new Button[4];
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
@@ -71,7 +83,8 @@ public final class MainActivity extends Activity {
         tab = state == null ? LIMITERS : state.getInt("tab", LIMITERS);
         openSignal(getIntent());
 
-        LinearLayout root = Ui.column(this);
+        picker = new Backdrop.Picker(this);
+        root = Ui.column(this);
         root.setBackgroundColor(Ui.BACKGROUND);
         int inset = Ui.dp(this, 16);
         root.setPadding(inset, inset, inset, inset);
@@ -82,16 +95,18 @@ public final class MainActivity extends Activity {
             return padding.consumeSystemWindowInsets();
         });
         Ui.add(root, Ui.label(this, "Hour Back", 32, Ui.TEXT, true), 0);
-        Button emergency = Ui.button(this, "Emergency unlock", this::emergency);
+        emergency = Ui.button(this, "Emergency unlock", () -> Emergency.request(this));
         emergency.setTextColor(Ui.AMBER);
         Ui.add(root, emergency, 2);
 
         LinearLayout nav = new LinearLayout(this);
-        String[] names = {"Limiters", "Reminders", "Alarms"};
+        String[] names = {"Limiters", "Reminders", "Alarms", "Settings"};
         for (int i = 0; i < names.length; i++) {
             int selected = i;
             navigation[i] = Ui.button(this, names[i], () -> {
                 tab = selected;
+                shownTab = tab;
+                AlertService.refreshIfRunning();
                 scroll.scrollTo(0, 0);
                 render();
             });
@@ -109,6 +124,7 @@ public final class MainActivity extends Activity {
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
         render();
+        root.post(() -> openLimiter(getIntent()));
     }
 
     @Override
@@ -122,8 +138,38 @@ public final class MainActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         openSignal(intent);
+        openLimiter(intent);
         scroll.scrollTo(0, 0);
         render();
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        if (!picker.onResult(request, result, data)) {
+            super.onActivityResult(request, result, data);
+        }
+    }
+
+    private void openLimiter(Intent intent) {
+        String id = intent.getStringExtra("limiter");
+        if (id == null) {
+            return;
+        }
+        intent.removeExtra("limiter");
+        Limiter limiter = store.limiters.get(id);
+        if (limiter == null) {
+            return;
+        }
+        tab = LIMITERS;
+        render();
+        if (!store.locked(limiter)) {
+            String control = intent.getStringExtra("control");
+            if ("edit".equals(control)) {
+                editLimiter(limiter);
+            } else if ("pause".equals(control)) {
+                pauseLimiter(limiter);
+            }
+        }
     }
 
     private void openSignal(Intent intent) {
@@ -147,6 +193,7 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         visible = true;
+        shownTab = tab;
         Alerts.restore(this);
         AlertService.resumeAlerts(this);
         Alerts.changed(this);
@@ -163,15 +210,34 @@ public final class MainActivity extends Activity {
         super.onPause();
     }
 
-    private void emergency() {
-        Alerts.emergency(this);
-        render();
-        Toast.makeText(this, "All limiters disabled. Active alerts silenced.", Toast.LENGTH_LONG).show();
+    private Button changeButton(String name, Runnable action) {
+        Button button = Ui.button(this, name, () -> {
+            if (allowChanges()) {
+                action.run();
+            }
+        });
+        button.setEnabled(!store.allLocked());
+        return button;
+    }
+
+    private boolean allowChanges() {
+        if (store.allLocked()) {
+            toast("Changes are locked until the current block ends.");
+            return false;
+        }
+        return true;
+    }
+
+    private AlertDialog show(AlertDialog.Builder builder) {
+        AlertDialog dialog = builder.show();
+        Backdrop.style(dialog);
+        return dialog;
     }
 
     private String stateKey() {
         StringBuilder state = new StringBuilder().append(tab);
         long now = System.currentTimeMillis();
+        state.append(store.allLocked()).append(store.unlocked(now));
         if (tab == LIMITERS) {
             state.append(LimiterService.connected);
             for (Limiter limiter : store.limiters.values()) {
@@ -191,6 +257,8 @@ public final class MainActivity extends Activity {
     }
 
     private void render() {
+        shownTab = tab;
+        Backdrop.apply(root);
         int previousY = scroll.getScrollY();
         renderedState = stateKey();
         content.removeAllViews();
@@ -201,7 +269,24 @@ public final class MainActivity extends Activity {
             navigation[i].setBackground(Ui.background(this, i == tab ? Ui.MINT : Ui.CARD, 12));
             navigation[i].setTextColor(i == tab ? Ui.BACKGROUND : Ui.TEXT);
         }
-        if (tab == LIMITERS) {
+        if (store.unlocked(System.currentTimeMillis())) {
+            Runnable remaining = () -> emergency.setText("Unlocked · " + Ui.duration(store.unlockUntil - System.currentTimeMillis()));
+            remaining.run();
+            meters.add(remaining);
+            Ui.add(content, Ui.button(this, "Relock now", () -> {
+                store.unlockFor(0);
+                render();
+            }), 8);
+        } else {
+            emergency.setText("Emergency unlock");
+        }
+        if (store.allLocked()) {
+            Ui.add(content, Ui.label(this, "A limiter has locked all changes. Emergency unlock is available.",
+                14, Ui.AMBER, false), 12);
+        }
+        if (tab == SETTINGS) {
+            renderSettings();
+        } else if (tab == LIMITERS) {
             renderLimiters();
         } else {
             renderSignals(tab == ALARMS);
@@ -211,17 +296,116 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void styleAndShow(android.app.Dialog dialog) {
+        dialog.show();
+        Backdrop.style(dialog);
+    }
+
+    private void renderSettings() {
+        LinearLayout alerts = Ui.card(this);
+        Ui.add(content, alerts, 12);
+        Ui.add(alerts, Ui.label(this, "Alarms and reminders", 18, Ui.TEXT, true), 0);
+        Ui.add(alerts, Ui.label(this, "Enable a setting here for every alert, or leave it off and choose for each one.",
+            14, Ui.MUTED, false), 6);
+        CheckBox showAll = check(alerts, "Show all on lock screen", store.showAllOnLockScreen);
+        CheckBox wakeAll = check(alerts, "Wake screen for all", store.wakeForAll);
+        Ui.add(alerts, Ui.label(this, "When Wake screen is off, tap the lock-screen notification after waking your phone.",
+            14, Ui.MUTED, false), 4);
+        showAll.setEnabled(!store.allLocked());
+        wakeAll.setEnabled(!store.allLocked());
+        showAll.setOnClickListener(v -> {
+            if (allowChanges()) {
+                store.showAllOnLockScreen = showAll.isChecked();
+                store.saveSettings();
+                Alerts.changed(this);
+            }
+            render();
+        });
+        wakeAll.setOnClickListener(v -> {
+            if (allowChanges()) {
+                store.wakeForAll = wakeAll.isChecked();
+                store.saveSettings();
+                Alerts.changed(this);
+            }
+            render();
+        });
+        if (!Alerts.notificationsAllowed(this)) {
+            Ui.add(alerts, changeButton("Enable notifications", this::requestNotifications), 4);
+        } else if (!Alerts.channelCanPopUp(this)) {
+            Ui.add(alerts, Ui.label(this, "Lock-screen popups need High importance for Reminder and alarm alerts.",
+                14, Ui.AMBER, false), 6);
+            Ui.add(alerts, changeButton("Open alert channel settings", () -> Alerts.openAlertChannel(this)), 4);
+        }
+        if (!Alerts.fullScreenAllowed(this)) {
+            Ui.add(alerts, changeButton("Allow full-screen alerts", () -> Alerts.requestFullScreen(this)), 4);
+        }
+
+        LinearLayout launch = Ui.card(this);
+        Ui.add(content, launch, 12);
+        Ui.add(launch, Ui.label(this, "Popup launcher", 18, Ui.TEXT, true), 0);
+        TextView count = Ui.label(this, store.defaultApps.size() + " apps selected", 14, Ui.MUTED, false);
+        Ui.add(launch, count, 6);
+        Ui.add(launch, changeButton("Choose default apps", () -> {
+            Set<String> selected = new LinkedHashSet<>(store.defaultApps);
+            pickApps(selected, count, true, () -> {
+                if (allowChanges()) {
+                    store.defaultApps = selected;
+                    store.saveSettings();
+                }
+                render();
+            });
+        }), 6);
+
+        LinearLayout focus = Ui.card(this);
+        Ui.add(content, focus, 12);
+        Ui.add(focus, Ui.label(this, "During a block", 18, Ui.TEXT, true), 0);
+        CheckBox warn = check(focus, "Show a reminder when I open Android Settings", store.warnInSettings);
+        warn.setEnabled(!store.allLocked());
+        warn.setOnClickListener(v -> {
+            if (allowChanges()) {
+                store.warnInSettings = warn.isChecked();
+                store.saveSettings();
+            }
+            render();
+        });
+        if (store.warnInSettings) {
+            Ui.add(focus, Ui.label(this, store.warning, 15, Ui.MUTED, false), 6);
+            Ui.add(focus, changeButton("Edit reminder text", this::editWarning), 6);
+        }
+        Ui.add(focus, Ui.label(this, "Emergency unlock requires " + store.challengeLength + " letters.",
+            14, Ui.MUTED, false), 10);
+        Ui.add(focus, changeButton("Change unlock requirement", () -> Emergency.configure(this)), 6);
+        picker.appearance(content, this::render, () -> !store.allLocked());
+    }
+
+    private void editWarning() {
+        LinearLayout form = form();
+        EditText message = field(form, "Message", store.warning, false);
+        message.setSingleLine(false);
+        message.setMaxLines(5);
+        AlertDialog dialog = show(editor("Android Settings reminder", form));
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            if (allowChanges()) {
+                String custom = message.getText().toString().trim();
+                store.warning = custom.isEmpty() ? Store.DEFAULT_WARNING : custom;
+                store.saveSettings();
+            }
+            dialog.dismiss();
+            render();
+        });
+    }
+
     private void renderLimiters() {
         if (!LimiterService.connected) {
             LinearLayout permission = Ui.card(this);
             Ui.add(permission, Ui.label(this, "App limits need accessibility access", 17, Ui.TEXT, true), 0);
-            Ui.add(permission, Ui.label(this, "Hour Back uses app names to track foreground time. It cannot read screen contents.",
+            Ui.add(permission, Ui.label(this, "Hour Back uses app names and launcher announcements to track foreground time. It does not inspect screen contents.",
                 14, Ui.MUTED, false), 4);
             Ui.add(permission, Ui.button(this, "Open accessibility settings",
                 () -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))), 6);
             Ui.add(content, permission, 12);
         }
-        Ui.add(content, Ui.button(this, "Add limiter", () -> editLimiter(null)), 14);
+        Ui.add(content, changeButton("Add limiter", () -> editLimiter(null)), 14);
         if (store.limiters.isEmpty()) {
             Ui.add(content, Ui.label(this, "Set a shared time allowance for the apps you select.", 15, Ui.MUTED, false), 8);
         }
@@ -242,17 +426,16 @@ public final class MainActivity extends Activity {
             update.run();
             Ui.add(card, status, 4);
 
-            boolean locked = limiter.locked(System.currentTimeMillis());
-            if (limiter.strict) {
+            boolean locked = store.locked(limiter);
+            if (limiter.lockMode != Limiter.LOCK_NONE) {
                 Ui.add(card, Ui.label(this, locked ? "Locked until this block ends"
-                    : "Changes locked during a block", 13, Ui.MUTED, false), 2);
+                    : limiter.lockMode == Limiter.LOCK_ALL ? "Locks all changes during a block"
+                    : "Locks this limiter during a block", 13, Ui.MUTED, false), 2);
             }
             Button edit = Ui.button(this, "Edit", () -> editLimiter(limiter));
             Button pause = Ui.button(this, "Temporary pause", () -> pauseLimiter(limiter));
             Button enable = Ui.button(this, limiter.enabled ? "Disable" : "Enable", () -> {
-                if (limiter.setEnabled(!limiter.enabled, System.currentTimeMillis())) {
-                    store.saveLimiters();
-                }
+                store.toggle(limiter);
                 render();
             });
             edit.setEnabled(!locked);
@@ -270,6 +453,9 @@ public final class MainActivity extends Activity {
         if (!limiter.enabled) {
             return "Disabled";
         }
+        if (store.unlocked(now)) {
+            return "Suspended during emergency unlock";
+        }
         if (limiter.paused(now)) {
             return "Paused for " + Ui.duration(limiter.pauseUntil - now);
         }
@@ -280,7 +466,7 @@ public final class MainActivity extends Activity {
     }
 
     private void editLimiter(Limiter current) {
-        if (current != null && current.locked(System.currentTimeMillis())) {
+        if (store.locked(current)) {
             render();
             return;
         }
@@ -294,17 +480,52 @@ public final class MainActivity extends Activity {
         }
         TextView selection = Ui.label(this, selected.size() + " apps selected", 14, Ui.MUTED, false);
         Ui.add(form, selection, 10);
-        Ui.add(form, Ui.button(this, "Choose apps", () -> pickApps(selected, selection)), 0);
-        CheckBox strict = check(form, "Prevent edits, pauses, and disabling during an active block",
-            current != null && current.strict);
+        Ui.add(form, Ui.button(this, "Choose apps", () -> pickApps(selected, selection, false, null)), 0);
+        CheckBox recents = check(form, "Count time in Recents", current != null && current.countRecents);
+        Ui.add(form, Ui.label(this, "Counts all time in the recent apps menu when your launcher reports it. Recents stays available.",
+            13, Ui.MUTED, false), 0);
+        Spinner lockMode = spinner(form, "During a block", new String[] {
+            "Lock this limiter", "Lock changes across Hour Back", "Allow changes"
+        }, current == null ? Limiter.LOCK_THIS : current.lockMode);
+        CheckBox home = check(form, "Block the home screen", current != null && current.blockHome);
+        Ui.add(form, Ui.label(this, "Dismissing a home screen block opens Hour Back. You can always use Recents.",
+            13, Ui.MUTED, false), 0);
+        Spinner launcher = spinner(form, "Popup launcher", new String[] {
+            "Off", "Default apps", "Choose for this limiter", "All installed apps"
+        }, current == null ? Limiter.LAUNCHER_OFF : current.launcher);
+        Set<String> shortcuts = new LinkedHashSet<>();
+        if (current != null) {
+            shortcuts.addAll(current.shortcuts);
+        }
+        LinearLayout customize = Ui.column(this);
+        TextView shortcutCount = Ui.label(this, shortcuts.size() + " apps selected", 14, Ui.MUTED, false);
+        Ui.add(customize, shortcutCount, 4);
+        Ui.add(customize, Ui.button(this, "Choose shortcuts", () -> pickApps(shortcuts, shortcutCount, true, null)), 2);
+        Ui.add(form, customize, 0);
+        customize.setVisibility(View.GONE);
+        launcher.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) {}
+            @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int index, long id) {
+                customize.setVisibility(index == Limiter.LAUNCHER_CUSTOM ? View.VISIBLE : View.GONE);
+            }
+        });
+        home.setOnCheckedChangeListener((button, checked) -> {
+            if (checked && launcher.getSelectedItemPosition() == Limiter.LAUNCHER_OFF) {
+                launcher.setSelection(store.defaultApps.isEmpty() ? Limiter.LAUNCHER_ALL : Limiter.LAUNCHER_DEFAULT);
+            }
+        });
+        EditText message = field(form, "Popup message (optional)", current == null ? "" : current.message, false);
+        message.setSingleLine(false);
+        message.setMaxLines(4);
+        Backdrop.Selection art = picker.limiter(form, current == null ? "" : current.image);
         AlertDialog.Builder builder = editor(current == null ? "New limiter" : "Edit limiter", form);
         if (current != null) {
             builder.setNeutralButton("Delete", (dialog, which) -> confirmDelete(current));
         }
-        AlertDialog dialog = builder.show();
+        AlertDialog dialog = show(builder);
+        dialog.setOnDismissListener(ignored -> art.close());
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
-            long now = System.currentTimeMillis();
-            if (current != null && current.locked(now)) {
+            if (store.locked(current)) {
                 toast("This limiter is locked until the block ends.");
                 dialog.dismiss();
                 render();
@@ -319,6 +540,19 @@ public final class MainActivity extends Activity {
                 toast("Choose at least one app.");
                 return;
             }
+            if (!art.ready()) {
+                toast("Please wait for the image to finish loading.");
+                return;
+            }
+            int launcherMode = launcher.getSelectedItemPosition();
+            if (launcherMode == Limiter.LAUNCHER_CUSTOM && shortcuts.isEmpty()) {
+                toast("Choose at least one shortcut.");
+                return;
+            }
+            if (launcherMode == Limiter.LAUNCHER_DEFAULT && store.defaultApps.isEmpty()) {
+                toast("Choose default apps in Settings first.");
+                return;
+            }
             Limiter limiter = current == null ? new Limiter() : current;
             if (current == null) {
                 limiter.id = UUID.randomUUID().toString();
@@ -328,30 +562,40 @@ public final class MainActivity extends Activity {
             limiter.allowanceMinutes = usageMinutes;
             limiter.blockMinutes = blockMinutes;
             limiter.packages = new LinkedHashSet<>(selected);
-            limiter.strict = strict.isChecked();
-            limiter.clearUsage();
+            limiter.lockMode = lockMode.getSelectedItemPosition();
+            limiter.blockHome = home.isChecked();
+            limiter.countRecents = recents.isChecked();
+            limiter.launcher = launcherMode;
+            limiter.shortcuts = shortcuts;
+            limiter.message = message.getText().toString().trim();
+            String oldImage = limiter.image;
+            limiter.image = art.id();
             store.limiters.put(limiter.id, limiter);
             store.saveLimiters();
+            if (!oldImage.equals(limiter.image)) {
+                Backdrop.delete(this, oldImage);
+            }
             dialog.dismiss();
             render();
         });
     }
 
     private void confirmDelete(Limiter limiter) {
-        new AlertDialog.Builder(this).setTitle("Delete this limiter?")
+        show(new AlertDialog.Builder(this).setTitle("Delete this limiter?")
             .setNegativeButton("Cancel", null).setPositiveButton("Delete", (dialog, which) -> {
-                if (limiter.locked(System.currentTimeMillis())) {
+                if (store.locked(limiter)) {
                     toast("This limiter is locked until the block ends.");
                 } else {
                     store.limiters.remove(limiter.id);
+                    Backdrop.delete(this, limiter.image);
                     store.saveLimiters();
                 }
                 render();
-            }).show();
+            }));
     }
 
-    private void pickApps(Set<String> selected, TextView label) {
-        Map<String, String> apps = Apps.selectable(this);
+    private void pickApps(Set<String> selected, TextView label, boolean launcher, Runnable onSave) {
+        Map<String, String> apps = launcher ? Apps.launchable(this) : Apps.selectable(this);
         for (String packageName : selected) {
             if (!apps.containsKey(packageName)) {
                 apps.put(packageName, packageName + " (unavailable)");
@@ -363,7 +607,7 @@ public final class MainActivity extends Activity {
         for (int i = 0; i < packages.length; i++) {
             checked[i] = selected.contains(packages[i]);
         }
-        new AlertDialog.Builder(this).setTitle("Choose apps")
+        show(new AlertDialog.Builder(this).setTitle("Choose apps")
             .setMultiChoiceItems(names, checked, (dialog, index, enabled) -> checked[index] = enabled)
             .setNegativeButton("Cancel", null).setPositiveButton("Apply", (dialog, action) -> {
                 selected.clear();
@@ -373,20 +617,24 @@ public final class MainActivity extends Activity {
                     }
                 }
                 label.setText(selected.size() + " apps selected");
-            }).show();
+                if (onSave != null) {
+                    onSave.run();
+                }
+            }));
     }
 
     private void pauseLimiter(Limiter limiter) {
         LinearLayout form = form();
         EditText minutes = field(form, "Pause for minutes", "5", true);
-        AlertDialog dialog = editor("Temporary pause", form).show();
+        AlertDialog dialog = show(editor("Temporary pause", form));
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setText("Pause");
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             int duration = Ui.number(minutes, 1, 10_080);
             if (duration < 0) {
                 return;
             }
-            if (limiter.pause(duration, System.currentTimeMillis())) {
+            long now = System.currentTimeMillis();
+            if (!store.locked(limiter) && limiter.pause(duration, now, store.unlocked(now))) {
                 store.saveLimiters();
             } else {
                 toast("This limiter cannot be paused right now.");
@@ -408,7 +656,7 @@ public final class MainActivity extends Activity {
             permission("Alarms & reminders access", "Allow exact times and snoozes.",
                 "Allow scheduling", this::requestExact);
         }
-        Ui.add(content, Ui.button(this, alarms ? "Add alarm" : "Add reminder", () -> editSignal(null, alarms)), 12);
+        Ui.add(content, changeButton(alarms ? "Add alarm" : "Add reminder", () -> editSignal(null, alarms)), 12);
         boolean any = false;
         for (Signal signal : store.signals.values()) {
             if (signal.alarm != alarms) {
@@ -425,7 +673,7 @@ public final class MainActivity extends Activity {
                 : signal.popup ? "Popup" : "Notification";
             Ui.add(card, Ui.label(this, presentation + (signal.looping ? " · Alarm sound" : " · Chime"),
                 14, Ui.MUTED, false), 4);
-            Ui.add(card, Ui.button(this, "Edit", () -> editSignal(signal, alarms)), 5);
+            Ui.add(card, changeButton("Edit", () -> editSignal(signal, alarms)), 5);
             Ui.add(content, card, 10);
         }
         if (!any) {
@@ -461,18 +709,18 @@ public final class MainActivity extends Activity {
             date.setText(DateFormat.getMediumDateFormat(this).format(selected.getTime()));
             time.setText(DateFormat.getTimeFormat(this).format(selected.getTime()));
         };
-        date.setOnClickListener(view -> new DatePickerDialog(this, (picker, year, month, day) -> {
+        date.setOnClickListener(view -> styleAndShow(new DatePickerDialog(this, (picker, year, month, day) -> {
             selected.set(Calendar.DAY_OF_MONTH, 1);
             selected.set(Calendar.YEAR, year);
             selected.set(Calendar.MONTH, month);
             selected.set(Calendar.DAY_OF_MONTH, day);
             showDate.run();
-        }, selected.get(Calendar.YEAR), selected.get(Calendar.MONTH), selected.get(Calendar.DAY_OF_MONTH)).show());
-        time.setOnClickListener(view -> new TimePickerDialog(this, (picker, hour, minute) -> {
+        }, selected.get(Calendar.YEAR), selected.get(Calendar.MONTH), selected.get(Calendar.DAY_OF_MONTH))));
+        time.setOnClickListener(view -> styleAndShow(new TimePickerDialog(this, (picker, hour, minute) -> {
             selected.set(Calendar.HOUR_OF_DAY, hour);
             selected.set(Calendar.MINUTE, minute);
             showDate.run();
-        }, selected.get(Calendar.HOUR_OF_DAY), selected.get(Calendar.MINUTE), DateFormat.is24HourFormat(this)).show());
+        }, selected.get(Calendar.HOUR_OF_DAY), selected.get(Calendar.MINUTE), DateFormat.is24HourFormat(this))));
         Ui.add(absolute, date, 4);
         Ui.add(absolute, time, 0);
         Ui.add(form, absolute, 3);
@@ -494,6 +742,14 @@ public final class MainActivity extends Activity {
         }
         CheckBox notification = check(form, "Notification", current == null || current.notification);
         CheckBox popup = check(form, "Popup over other apps", current != null && current.popup);
+        CheckBox lockScreen = check(form, "Show on lock screen", store.showAllOnLockScreen
+            || (current != null && current.showOnLockScreen));
+        CheckBox wake = check(form, "Wake screen", store.wakeForAll || (current != null && current.wakeScreen));
+        lockScreen.setEnabled(!store.showAllOnLockScreen);
+        wake.setEnabled(!store.wakeForAll);
+        if (store.showAllOnLockScreen || store.wakeForAll) {
+            Ui.add(form, Ui.label(this, "Global alert options are controlled in Settings.", 13, Ui.MUTED, false), 4);
+        }
         Spinner sound = alarm ? null : spinner(form, "Sound", new String[] {"Simple chime", "Alarm until snoozed or completed"},
             current != null && current.looping ? 1 : 0);
         EditText snooze = field(form, "Default snooze minutes", current == null ? "5" : String.valueOf(current.snoozeMinutes), true);
@@ -503,14 +759,18 @@ public final class MainActivity extends Activity {
         AlertDialog.Builder builder = editor((current == null ? "New " : "Edit ") + kind, form);
         if (current != null) {
             builder.setNeutralButton("Delete", (dialog, which) -> {
-                if (current.state == Signal.WAITING) {
+                if (current.state == Signal.WAITING && allowChanges()) {
                     Alerts.remove(this, current);
                 }
                 render();
             });
         }
-        AlertDialog dialog = builder.show();
+        AlertDialog dialog = show(builder);
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            if (!allowChanges()) {
+                dialog.dismiss();
+                return;
+            }
             if (current != null && current.state != Signal.WAITING) {
                 toast("This " + kind + " is already due.");
                 dialog.dismiss();
@@ -545,9 +805,16 @@ public final class MainActivity extends Activity {
                 requestExact();
                 return;
             }
-            if (notification.isChecked() && !Alerts.notificationsAllowed(this)) {
-                requestNotifications();
-                return;
+            if (notification.isChecked() || lockScreen.isChecked()) {
+                if (!Alerts.notificationsAllowed(this)) {
+                    requestNotifications();
+                    return;
+                }
+                if (!Alerts.channelEnabled(this)) {
+                    toast("Enable Reminder and alarm alerts, then save again.");
+                    Alerts.openAlertChannel(this);
+                    return;
+                }
             }
             if (popup.isChecked() && !Settings.canDrawOverlays(this)) {
                 toast("Allow Hour Back to display over other apps, then save again.");
@@ -562,12 +829,20 @@ public final class MainActivity extends Activity {
             signal.dueAt = due;
             signal.notification = notification.isChecked();
             signal.popup = popup.isChecked();
+            signal.showOnLockScreen = store.showAllOnLockScreen ? current != null && current.showOnLockScreen : lockScreen.isChecked();
+            signal.wakeScreen = store.wakeForAll ? current != null && current.wakeScreen : wake.isChecked();
             signal.looping = alarm || sound.getSelectedItemPosition() == 1;
             signal.snoozeMinutes = snoozeTime;
             signal.confirmSeconds = confirmTime;
             if (!Alerts.schedule(this, signal)) {
                 toast("Allow Alarms & reminders access, then save again.");
                 return;
+            }
+            if (lockScreen.isChecked() && !Alerts.fullScreenAllowed(this)) {
+                Alerts.requestFullScreen(this);
+            } else if (lockScreen.isChecked() && !Alerts.channelCanPopUp(this)) {
+                toast("Set Reminder and alarm alerts to High for lock-screen popups.");
+                Alerts.openAlertChannel(this);
             }
             store.signals.put(signal.id, signal);
             store.saveSignals();
@@ -616,35 +891,6 @@ public final class MainActivity extends Activity {
         area.addView(form);
         return new AlertDialog.Builder(this).setTitle(title).setView(area)
             .setNegativeButton("Cancel", null).setPositiveButton("Save", null);
-    }
-
-    private EditText field(LinearLayout parent, String label, String value, boolean numeric) {
-        Ui.add(parent, Ui.label(this, label, 14, Ui.MUTED, false), 7);
-        EditText input = Ui.field(this, value, numeric);
-        input.setContentDescription(label);
-        Ui.add(parent, input, 0);
-        return input;
-    }
-
-    private CheckBox check(LinearLayout parent, String label, boolean value) {
-        CheckBox check = new CheckBox(this);
-        check.setText(label);
-        check.setChecked(value);
-        Ui.add(parent, check, 4);
-        return check;
-    }
-
-    private Spinner spinner(LinearLayout parent, String label, String[] options, int position) {
-        Ui.add(parent, Ui.label(this, label, 14, Ui.MUTED, false), 8);
-        Spinner spinner = new Spinner(this);
-        spinner.setContentDescription(label);
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, options);
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinner.setAdapter(adapter);
-        spinner.setSelection(position);
-        spinner.setMinimumHeight(Ui.dp(this, 48));
-        Ui.add(parent, spinner, 0);
-        return spinner;
     }
 
     private void toast(String message) {

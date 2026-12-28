@@ -1,5 +1,5 @@
 <resources>
-    <string name="limiter_access_description">Counts time in the apps you select and sends you to the home screen during a lockout. Hour Back uses app identifiers and does not read screen contents.</string>
+    <string name="limiter_access_description">Tracks selected apps and optional Recents time using app identifiers and launcher window announcements. During blocks it returns you Home and displays the controls you chose. It does not inspect screen contents.</string>
     <style name="HourBackTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:colorAccent">#87E5BC</item>

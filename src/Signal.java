@@ -11,6 +11,10 @@ final class Signal {
     long dueAt;
     boolean notification;
     boolean popup;
+    boolean showOnLockScreen;
+    boolean wakeScreen;
+    // Only a newly delivered alert can open a full-screen activity.
+    boolean offerLockScreen;
     boolean looping;
     int snoozeMinutes;
     int confirmSeconds;
@@ -29,6 +33,7 @@ final class Signal {
 
     void snooze(int minutes, long now) {
         state = WAITING;
+        offerLockScreen = false;
         dueAt = now + minutes * Limiter.MINUTE;
         snoozeMinutes = minutes;
         quiet = false;

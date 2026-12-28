@@ -28,6 +28,7 @@ public final class AlertReceiver extends BroadcastReceiver {
             }
             signal.fire();
             store.saveSignals();
+            Alerts.onDue(context, signal);
             AlertService.start(context, signal.looping ? 0 : signal.id);
         } else if (Alerts.SNOOZE.equals(action)) {
             Alerts.snooze(context, signal, signal.snoozeMinutes);

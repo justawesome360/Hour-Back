@@ -51,12 +51,32 @@ To download the latest version, do NOT download the source code. Unless you wann
 
 # Other:
 
-Enable **Hour Back app limiter** under Android Accessibility settings to use app limits. Some phones put sideloaded apps' accessibility access behind **Allow restricted settings** in the app's system info menu. Hour Back uses foreground app identifiers and does not request access to screen contents. The limiter tracks ordinary foreground app use and can be turned off in Android settings.
+### Using version 1.2.0
 
-On your first alert, Android asks for exact alarm access and the permissions needed for your selected delivery methods. Popups use **Display over other apps**. They appear over apps when the phone is unlocked, and Hour Back can use a notification when a popup cannot be displayed. Alarm audio follows the device's alarm volume and notification chimes follow the device's notification volume. Android applies its own background and Do Not Disturb rules.
+Install the signed APK over the prototype to keep your limiters, reminders and alarms. You can use the direct APK link in the [latest release](https://github.com/justawesome360/Hour-Back/releases/latest).
+
+- **App limits** require **Hour Back app limiter** in Android Accessibility settings. For a sideloaded install, you may need to try enabling the service first, then open Hour Back’s system app info and choose **Allow restricted settings**. The service uses app identifiers and launcher window announcements. It does not request the contents of your screen.
+- **During a block**, the popup shows your remaining break and any message or image you chose. Tap outside it, use Back or tap Dismiss. If you also blocked Home, dismissing the popup takes you to Hour Back. Recents stays accessible. The optional Recents counter counts the whole time in Overview when the launcher identifies it separately from Home.
+- **Shortcuts** can use your default list from Settings, a list for that limiter or all apps with a launcher entry. Limits still apply to apps opened from the popup. You can also set a dismissible focus reminder for Android Settings.
+- **Edit locks** can cover one limiter or all of Hour Back, or allow changes. New limiters lock themselves during a block. Existing limiters keep their original lock preference.
+- **Emergency unlock** now asks for 20 letters by default. The default unlock lasts one minute. You can choose seconds, minutes or hours and tap **Relock now** to end it early. Active blocks resume with their remaining time. Current alerts go quiet and upcoming alerts stay scheduled. Changing the letter count in Settings requires completing the current challenge first.
+- **Alarm and reminder options** let you enable lock-screen controls and screen wake separately, globally or per alert. Lock-screen controls can reveal the title and let someone snooze or complete an alert while the phone is locked. With wake off, a sleeping phone gets a notification you can tap when the display is on.
+- **Photos** are copied to Hour Back’s private storage. Choose a background in Settings, then adjust the Gaussian or bokeh blur. You can also choose a separate image for each limiter popup.
+
+Android may ask for exact alarm access, notifications, **Display over other apps** for unlocked popups and **Full-screen alerts** for lock-screen controls. Notification channel settings, Do Not Disturb and device-specific power rules can affect delivery. Test an alert on your phone before relying on it. Alarm sounds follow alarm volume and chimes follow notification volume.
+
+### Building from source
 
 The app supports Android 6.0 (API 23) and later.
 
-Install a JDK, Android SDK Platform 35, Android SDK Build Tools 35.0.0, and the `zip` utility. Set `ANDROID_HOME` to the SDK directory, `APK_KEYSTORE` to your signing keystore file, and `APK_KEY_ALIAS` to the signing key alias. Run `./build.sh` and enter your signing password when prompted. The signed APK is written to `build/hour-back-1.1.0-prototype.1.apk`.
+Install a JDK, Android SDK Platform 35, Android SDK Build Tools 35.0.0, and the `zip` utility. Set `ANDROID_HOME` to the SDK directory, `APK_KEYSTORE` to your signing keystore file, and `APK_KEY_ALIAS` to the signing key alias. Run `./build.sh` and enter your signing password when prompted. The signed APK is written to `build/hour-back-1.2.0.apk`.
 
 Keep the signing key secure and reuse it when signing updates to the same package.
+
+To check the lock modes, Recents counting and emergency timer with a JDK, run the following commands from the project folder.
+
+```sh
+mkdir -p build/test
+javac -d build/test src/Limiter.java src/FocusPolicy.java tests/FocusPolicyTest.java
+java -ea -cp build/test com.justawesome360.comingsoon.FocusPolicyTest
+```

@@ -40,7 +40,7 @@ final class Ui {
 
     static LinearLayout card(Context context) {
         LinearLayout card = column(context);
-        card.setBackground(background(context, CARD, 18));
+        card.setBackground(background(context, Backdrop.hasPhoto(context) ? 0x801e2d26 : CARD, 18));
         int inset = dp(context, 16);
         card.setPadding(inset, inset, inset, inset);
         return card;
