@@ -11,7 +11,7 @@ This app is 100% free and open source, never harvests your data, and will have m
 
 ## Disclaimer:
 
-This app makes use of AI (ChatGPT Astra/Sol specifically) to help with development. I only really made this app for myself, and decided that to post it online in case anyone else wants to make use of it. If you do not support vibe coding that is ok, feel free to disregard this app, however please understand I made this app because there isn't anything I can find on Android that offers exactly what I'm looking for (and on top of that they charge a ridiculous amount of money, and include all this data harvesting telemetry crap.) so yeah I'm making my own app I'm not putting up with all of that.
+This app makes use of AI (ChatGPT Astra/Sol specifically) to help with development. I only really made this app for myself, and decided that to post it online in case anyone else wants to make use of it. If you do not support vibe coding that is ok, feel free to disregard this app, however please understand why I made this app.
 
 # Features:
 
