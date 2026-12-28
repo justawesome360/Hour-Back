@@ -9,9 +9,11 @@ If you answered yes to any of those questions, then "Hour Back" is for you!
 
 This app is 100% free and open source (as much as Google will let it be that is), never harvests your data, and will have more features than any of those crappy spyware $20 a month apps. Once it's finished that is.
 
-## Prototype
+## Download
 
-Download the signed APK from the [prototype release](https://github.com/justawesome360/Hour-Back/releases/tag/v1.1.0-prototype.1).
+To download the latest version, do NOT download the source code. Unless you wanna compile the app yourself from scratch that is. Go to the releases page, go to the latest release (or an earlier release if you want, your choice), and download the apk from the link that is included in the release's description. Do NOT download the source code (unless you just want to audit it that is).
+
+## Description
 
 - **Limiters** share one usage budget across the selected apps. When the budget runs out, Hour Back returns you to Home if you open a blocked app. A new usage budget starts after the block ends. A temporary pause stops tracking and holds any non-strict block until the pause ends. Strict mode locks editing, deleting, pausing, and disabling that rule during its block.
 - **Reminders** can use a date and time or a delay in minutes, hours, or days. Choose a notification, a popup, or both, and choose a chime or a repeating alarm sound.
