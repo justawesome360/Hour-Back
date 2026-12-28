@@ -4,9 +4,16 @@ import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.ColorDrawable;
+import android.text.TextUtils;
 import android.view.ContextThemeWrapper;
+import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
@@ -17,12 +24,15 @@ import android.widget.TextView;
 import android.widget.Toast;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 final class BlockPopup {
+    private static final ExecutorService ICONS = Executors.newSingleThreadExecutor();
     private final LimiterService service;
     private final Store store;
     private final Context themed;
-    private Dialog dialog;
+    private volatile Dialog dialog;
     private Limiter limiter;
     private TextView time;
     private Button edit;
@@ -147,7 +157,9 @@ final class BlockPopup {
         choices.setVisibility(View.GONE);
         Button toggle = Ui.button(themed, "Launch an app", () -> {
             if (choices.getChildCount() == 0) {
-                populate(rule, choices);
+                int available = card.getWidth() - card.getPaddingLeft() - card.getPaddingRight();
+                int columns = Math.max(2, Math.min(4, available / Ui.dp(themed, 86)));
+                populate(rule, choices, columns);
             }
             choices.setVisibility(choices.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
         });
@@ -155,17 +167,68 @@ final class BlockPopup {
         Ui.add(card, choices, 0);
     }
 
-    private void populate(Limiter rule, LinearLayout choices) {
+    private void populate(Limiter rule, LinearLayout choices, int columns) {
         Set<String> selected = rule.launcher == Limiter.LAUNCHER_CUSTOM ? rule.shortcuts : store.defaultApps;
+        LinearLayout row = null;
         for (Map.Entry<String, String> app : Apps.launchable(service).entrySet()) {
             String pkg = app.getKey();
-            if (rule.launcher == Limiter.LAUNCHER_ALL || selected.contains(pkg)) {
-                Ui.add(choices, Ui.button(themed, app.getValue(), () -> launch(pkg)), 0);
+            if (rule.launcher != Limiter.LAUNCHER_ALL && !selected.contains(pkg)) {
+                continue;
             }
+            // Keep a single scroll area and align a partial last row with the rows above it.
+            if (row == null || row.getChildCount() == columns) {
+                row = new LinearLayout(themed);
+                row.setWeightSum(columns);
+                Ui.add(choices, row, 4);
+            }
+            row.addView(shortcut(pkg, app.getValue()), new LinearLayout.LayoutParams(0, -2, 1));
         }
-        if (choices.getChildCount() == 0) {
+        if (row == null) {
             Ui.add(choices, Ui.label(themed, "No shortcuts available", 14, Ui.MUTED, false), 6);
         }
+    }
+
+    private Button shortcut(String pkg, String label) {
+        Button tile = new Button(themed, null, android.R.attr.borderlessButtonStyle);
+        tile.setAllCaps(false);
+        tile.setText(label);
+        tile.setTextColor(Ui.TEXT);
+        tile.setTextSize(13);
+        tile.setLines(2);
+        tile.setEllipsize(TextUtils.TruncateAt.END);
+        tile.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        int gap = Ui.dp(themed, 5);
+        tile.setPadding(gap, gap * 2, gap, gap);
+        tile.setCompoundDrawablePadding(gap);
+        tile.setOnClickListener(v -> launch(pkg));
+
+        int size = Ui.dp(themed, 46);
+        Drawable space = new ColorDrawable(Color.TRANSPARENT);
+        space.setBounds(0, 0, size, size);
+        tile.setCompoundDrawables(null, space, null, null);
+        // Load icons off the UI thread and keep only tile-sized copies.
+        PackageManager pm = service.getPackageManager();
+        Dialog owner = dialog;
+        ICONS.execute(() -> {
+            if (dialog != owner) {
+                return;
+            }
+            Drawable icon;
+            try {
+                icon = pm.getApplicationIcon(pkg);
+            } catch (PackageManager.NameNotFoundException | SecurityException unavailable) {
+                icon = pm.getDefaultActivityIcon();
+            }
+            Bitmap bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+            icon.setBounds(0, 0, size, size);
+            icon.draw(new Canvas(bitmap));
+            tile.post(() -> {
+                Drawable scaled = new BitmapDrawable(tile.getResources(), bitmap);
+                scaled.setBounds(0, 0, size, size);
+                tile.setCompoundDrawables(null, scaled, null, null);
+            });
+        });
+        return tile;
     }
 
     private void launch(String pkg) {

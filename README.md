@@ -51,13 +51,13 @@ To download the latest version, do NOT download the source code. Unless you wann
 
 # Other:
 
-### Using version 1.2.0
+### Using version 1.2.1
 
 Install the signed APK over the prototype to keep your limiters, reminders and alarms. You can use the direct APK link in the [latest release](https://github.com/justawesome360/Hour-Back/releases/latest).
 
 - **App limits** require **Hour Back app limiter** in Android Accessibility settings. For a sideloaded install, you may need to try enabling the service first, then open Hour Back’s system app info and choose **Allow restricted settings**. The service uses app identifiers and launcher window announcements. It does not request the contents of your screen.
-- **During a block**, the popup shows your remaining break and any message or image you chose. Tap outside it, use Back or tap Dismiss. If you also blocked Home, dismissing the popup takes you to Hour Back. Recents stays accessible. The optional Recents counter counts the whole time in Overview when the launcher identifies it separately from Home.
-- **Shortcuts** can use your default list from Settings, a list for that limiter or all apps with a launcher entry. Limits still apply to apps opened from the popup. You can also set a dismissible focus reminder for Android Settings.
+- **During a block**, the popup shows your remaining break and any message or image you chose. Tap outside it, use Back or tap Dismiss. If Home is blocked, dismissing the popup on Home brings it right back. Tap **Open Hour Back** to enter the app. With **Count time in Recents** enabled, reaching the limit in Recents takes you Home once and shows the popup. You can immediately reopen Recents. Counting depends on whether your launcher identifies Recents separately from Home.
+- **Shortcuts** can use your default list from Settings, a list for that limiter or all apps with a launcher entry. Tap **Launch an app** in the popup to see a grid of icons and names. Limits still apply to apps opened from the grid. You can also set a dismissible focus reminder for Android Settings.
 - **Edit locks** can cover one limiter or all of Hour Back, or allow changes. New limiters lock themselves during a block. Existing limiters keep their original lock preference.
 - **Emergency unlock** now asks for 20 letters by default. The default unlock lasts one minute. You can choose seconds, minutes or hours and tap **Relock now** to end it early. Active blocks resume with their remaining time. Current alerts go quiet and upcoming alerts stay scheduled. Changing the letter count in Settings requires completing the current challenge first.
 - **Alarm and reminder options** let you enable lock-screen controls and screen wake separately, globally or per alert. Lock-screen controls can reveal the title and let someone snooze or complete an alert while the phone is locked. With wake off, a sleeping phone gets a notification you can tap when the display is on.
@@ -69,7 +69,7 @@ Android may ask for exact alarm access, notifications, **Display over other apps
 
 The app supports Android 6.0 (API 23) and later.
 
-Install a JDK, Android SDK Platform 35, Android SDK Build Tools 35.0.0, and the `zip` utility. Set `ANDROID_HOME` to the SDK directory, `APK_KEYSTORE` to your signing keystore file, and `APK_KEY_ALIAS` to the signing key alias. Run `./build.sh` and enter your signing password when prompted. The signed APK is written to `build/hour-back-1.2.0.apk`.
+Install a JDK, Android SDK Platform 35, Android SDK Build Tools 35.0.0, and the `zip` utility. Set `ANDROID_HOME` to the SDK directory, `APK_KEYSTORE` to your signing keystore file, and `APK_KEY_ALIAS` to the signing key alias. Run `./build.sh` and enter your signing password when prompted. The signed APK is written to `build/hour-back-1.2.1.apk`.
 
 Keep the signing key secure and reuse it when signing updates to the same package.
 

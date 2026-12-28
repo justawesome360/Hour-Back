@@ -12,7 +12,6 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.view.accessibility.AccessibilityEvent;
-import android.widget.Toast;
 
 public final class LimiterService extends AccessibilityService {
     private static final String PREFERRED_CHANGED = "android.intent.action.ACTION_PREFERRED_ACTIVITY_CHANGED";
@@ -38,15 +37,14 @@ public final class LimiterService extends AccessibilityService {
             if (pending != null && pending.blocked(now) && !store.unlocked(now) && !popup.visible()) {
                 popup.show(pending, false);
             }
-            enforce();
+            enforce(null);
         }
     };
     private final Runnable timer = new Runnable() {
         @Override
         public void run() {
             if (interactive()) {
-                sample();
-                enforce();
+                enforce(sample());
             } else {
                 popup.close();
                 sampledAt = SystemClock.elapsedRealtime();
@@ -94,7 +92,7 @@ public final class LimiterService extends AccessibilityService {
             }
             sampledAt = SystemClock.elapsedRealtime();
             if (interactive()) {
-                enforce();
+                enforce(null);
             }
         }
     };
@@ -143,7 +141,7 @@ public final class LimiterService extends AccessibilityService {
     }
 
     private void transition(String next) {
-        sample();
+        Limiter activated = sample();
         boolean changed = !next.equals(foreground);
         foreground = next;
         if (changed) {
@@ -158,7 +156,7 @@ public final class LimiterService extends AccessibilityService {
                 popup.close();
             }
         }
-        enforce();
+        enforce(activated);
     }
 
     private Limiter blocking(long now) {
@@ -166,33 +164,43 @@ public final class LimiterService extends AccessibilityService {
             now, store.unlockUntil);
     }
 
-    private void sample() {
+    // Return the first new block from this sample only, while updating every matching rule.
+    private Limiter sample() {
         long realtime = SystemClock.elapsedRealtime();
         long elapsed = realtime - sampledAt;
         sampledAt = realtime;
         long now = System.currentTimeMillis();
         if (foreground == null || elapsed <= 0 || store.unlocked(now) || blocking(now) != null) {
-            return;
+            return null;
         }
+        Limiter activated = null;
         boolean changed = false;
         for (Limiter limiter : store.limiters.values()) {
             long activeSince = Math.max(now - elapsed, Math.max(limiter.pauseUntil, limiter.blockUntil));
             activeSince = Math.max(activeSince, store.unlockUntil);
             boolean counted = limiter.count(foreground, now - activeSince, now);
             changed |= counted;
-            if (counted && Limiter.RECENTS.equals(foreground) && limiter.blocked(now)) {
-                Toast.makeText(this, "Time limit active · " + limiter.title, Toast.LENGTH_SHORT).show();
+            if (counted && activated == null && limiter.blocked(now)) {
+                activated = limiter;
             }
         }
         if (changed) {
             store.saveLimiters();
         }
+        return activated;
     }
 
-    private void enforce() {
+    private void enforce(Limiter activated) {
         long now = System.currentTimeMillis();
         popup.update(now);
-        if (store.unlocked(now) || foreground == null || Limiter.RECENTS.equals(foreground)) {
+        if (store.unlocked(now) || foreground == null) {
+            return;
+        }
+        if (Limiter.RECENTS.equals(foreground)) {
+            // Leave Overview only at the threshold. Reopening it during the break is allowed.
+            if (activated != null && activated.blocked(now)) {
+                returnHome(activated);
+            }
             return;
         }
         if (ScreenContext.SETTINGS.equals(foreground)) {
@@ -218,6 +226,10 @@ public final class LimiterService extends AccessibilityService {
             }
             return;
         }
+        returnHome(rule);
+    }
+
+    private void returnHome(Limiter rule) {
         if (performGlobalAction(GLOBAL_ACTION_HOME)) {
             sentHomeAt = SystemClock.elapsedRealtime();
             foreground = ScreenContext.HOME;
@@ -236,8 +248,9 @@ public final class LimiterService extends AccessibilityService {
     }
 
     void onPopupDismissed() {
-        if (ScreenContext.HOME.equals(foreground) && blocking(System.currentTimeMillis()) != null) {
-            openHourBack(null, "view");
+        // Recheck the current Home rule in case it expired while the popup was open.
+        if (ScreenContext.HOME.equals(foreground) && interactive()) {
+            enforce(null);
         }
     }
 

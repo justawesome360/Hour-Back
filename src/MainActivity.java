@@ -482,13 +482,13 @@ public final class MainActivity extends Activity {
         Ui.add(form, selection, 10);
         Ui.add(form, Ui.button(this, "Choose apps", () -> pickApps(selected, selection, false, null)), 0);
         CheckBox recents = check(form, "Count time in Recents", current != null && current.countRecents);
-        Ui.add(form, Ui.label(this, "Counts all time in the recent apps menu when your launcher reports it. Recents stays available.",
+        Ui.add(form, Ui.label(this, "Counts time in Recents when your launcher reports it. If you hit the limit there, Hour Back takes you Home once. You can reopen Recents.",
             13, Ui.MUTED, false), 0);
         Spinner lockMode = spinner(form, "During a block", new String[] {
             "Lock this limiter", "Lock changes across Hour Back", "Allow changes"
         }, current == null ? Limiter.LOCK_THIS : current.lockMode);
         CheckBox home = check(form, "Block the home screen", current != null && current.blockHome);
-        Ui.add(form, Ui.label(this, "Dismissing a home screen block opens Hour Back. You can always use Recents.",
+        Ui.add(form, Ui.label(this, "While Home is blocked, dismissing the popup brings it right back. Use Open Hour Back to enter the app.",
             13, Ui.MUTED, false), 0);
         Spinner launcher = spinner(form, "Popup launcher", new String[] {
             "Off", "Default apps", "Choose for this limiter", "All installed apps"
