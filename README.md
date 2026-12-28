@@ -15,7 +15,9 @@ This app makes use of AI (ChatGPT Astra/Sol specifically) to help with developme
 
 # Features:
 
-Let me show you this app's features.
+Let me show you this app's features. 
+<img width="700" height="699" alt="image" src="https://github.com/user-attachments/assets/1293a298-5141-4ca4-b2c6-4370f76408e1" />
+
 
 ## Time Limits
 
