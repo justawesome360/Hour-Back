@@ -37,12 +37,7 @@ As we update the app we will introduce features to make you have to do things to
 
 To download the latest version, do NOT download the source code. Unless you wanna compile the app yourself from scratch that is. Go to the releases page, go to the latest release (or an earlier release if you want, your choice), and download the apk from the link that is included in the release's description. Do NOT download the source code (unless you just want to audit it that is).
 
-## Description
-
-- **Limiters** share one usage budget across the selected apps. When the budget runs out, Hour Back returns you to Home if you open a blocked app. A new usage budget starts after the block ends. A temporary pause stops tracking and holds any non-strict block until the pause ends. Strict mode locks editing, deleting, pausing, and disabling that rule during its block.
-- **Reminders** can use a date and time or a delay in minutes, hours, or days. Choose a notification, a popup, or both, and choose a chime or a repeating alarm sound.
-- **Alarms** are one-time alarms with the same snooze and completion controls. Set a default snooze and edit it when the alert fires. **Completed** silences the alert immediately. The countdown enables **Yes, complete** when it ends. Canceling keeps the alert silent.
-- **Emergency unlock** immediately clears all lockouts, disables all limiters, and silences active alerts. Future alarms and reminders stay scheduled. You can re-enable each limiter later.
+## Disclaimers
 
 Enable **Hour Back app limiter** under Android Accessibility settings to use app limits. Some phones put sideloaded apps' accessibility access behind **Allow restricted settings** in the app's system info menu. Hour Back uses foreground app identifiers and does not request access to screen contents. The limiter tracks ordinary foreground app use and can be turned off in Android settings.
 
