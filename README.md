@@ -2,6 +2,7 @@
 
 Are you like me and keep getting distracted by apps on your phone?
 Are you frustrated with current distraction blocker apps that lack the features you need?
+Do some apps have some features while others have other features, forcing you to have like 3 different distraction blocker apps on your phone?
 Are you annoyed by distraction blocker apps that cost too much money? ($20 a month for an app!?!?!? That's ridiculous!)
 Are you annoyed by distraction blocker apps that spy on you and harvest all your data from your phone? Like why does a time limit app need 24/7 location access??? Why do they need to know where I buy my damn groceries? And why are you selling that data to like 9 different governments and like 63 different corporations???
 
