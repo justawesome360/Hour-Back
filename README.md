@@ -3,7 +3,7 @@
 Are you like me and keep getting distracted by apps on your phone?
 Are you frustrated with current distraction blocker apps that lack the features you need?
 Are you annoyed by distraction blocker apps that cost too much money? ($20 a month for an app!?!?!? That's ridiculous!)
-Are you annoyed by distraction blocker apps that spy on you and harvest all your data from your phone? Like why does a time limit app need 24/7 location access??? Why does a damn focusing app need to know where I buy my groceries?
+Are you annoyed by distraction blocker apps that spy on you and harvest all your data from your phone? Like why does a time limit app need 24/7 location access??? Why do they need to know where I buy my damn groceries?
 
 If you answered yes to any of those questions, then "Hour Back" is for you!
 
