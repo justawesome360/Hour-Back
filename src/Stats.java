@@ -131,10 +131,24 @@ final class Stats {
         Calendar now = Calendar.getInstance();
         try {
             if (StatsData.phone(dataFor(p, key(now)), mask, locked)) {
-                StatsHistory.phone(c, series(p), currentKey, now.getTimeInMillis(), locked);
+                StatsHistory.phone(c, series(p), currentKey, now.getTimeInMillis(),
+                    locked ? StatsHistory.LOCK : StatsHistory.UNLOCK);
                 flush(p);
             }
         } catch (JSONException ignored) {}
+    }
+
+    static boolean failedUnlock(Context c, boolean sameUser) {
+        int mask = selected(c);
+        if ((mask & FAILED) == 0) return false;
+        SharedPreferences p = prefs(c);
+        Calendar now = Calendar.getInstance();
+        try {
+            if (!StatsData.failedUnlock(dataFor(p, key(now)), mask, UnlockAdmin.active(c), sameUser)) return false;
+            StatsHistory.phone(c, series(p), currentKey, now.getTimeInMillis(), StatsHistory.FAILURE);
+            flush(p);
+            return true;
+        } catch (JSONException ignored) { return false; }
     }
 
     static void usage(Context c, String pkg, long elapsedMillis, boolean entering) {
@@ -240,7 +254,7 @@ final class Stats {
 
     private static final class Totals {
         long time, away;
-        int locks, phoneUnlocks;
+        int locks, phoneUnlocks, failedUnlocks;
         int blocked, reminders, completed, finished, finishedSnoozes, snoozes, minutes;
         final ArrayList<Long> unlocks = new ArrayList<>();
         final Map<String,Integer> opens = new HashMap<>();
@@ -249,6 +263,7 @@ final class Stats {
             time += day.optLong("time");
             locks += day.optInt("phoneLocks");
             phoneUnlocks += day.optInt("phoneUnlocks");
+            failedUnlocks += day.optInt("failedUnlocks");
             away += day.optLong("away");
             blocked += day.optInt("blocked");
             reminders += day.optInt("reminders");
@@ -352,6 +367,8 @@ final class Stats {
         if (apps.isEmpty()) p.text("No app openings recorded.");
         p.heading("Phone activity");
         p.text(totals.locks + " locks · " + totals.phoneUnlocks + " unlocks");
+        if (totals.failedUnlocks > 0 || (selected(p.a) & FAILED) != 0)
+            p.text("Failed unlock attempts · " + totals.failedUnlocks);
         p.heading("Focus");
         p.text(totals.blocked + " blocked attempts");
         p.text(Ui.duration(totals.away) + " voluntarily away from limited apps");
@@ -419,7 +436,7 @@ final class Stats {
         if (!prefs.contains("started") || Store.get(a).allLocked()) return;
         Backdrop.style(new AlertDialog.Builder(a)
             .setTitle("Move statistics to Trash?")
-            .setMessage("Recording will stop. Your timeline, totals and goal will stay in Trash until you restore them or they are permanently deleted. The separate emergency history stays in Tools.")
+            .setMessage("Recording will stop and any device administrator access will be removed. Your timeline, totals and goal will stay in Trash until restored or permanently deleted. Separate emergency history stays in Tools.")
             .setNegativeButton("Cancel", null).setPositiveButton("Move to Trash", (d,w) -> {
                 if (Store.get(a).allLocked() || !prefs.contains("started")) return;
                 endSession(a);
@@ -429,6 +446,7 @@ final class Stats {
                 currentKey = null;
                 unflushed = 0;
                 prefs.edit().clear().apply();
+                UnlockAdmin.remove(a);
                 refresh.run();
             }).show());
     }

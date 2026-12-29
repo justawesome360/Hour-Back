@@ -17,6 +17,9 @@ import java.util.concurrent.Executors;
 // A statistics snapshot keeps its series ID in Trash. Only a permanent deletion
 // removes that series. The individual events never enter settings or backup files.
 final class StatsHistory {
+    // The original integer column stores 0 for unlock and 1 for lock. Keep
+    // those values intact for both live history and snapshots in Trash.
+    static final int UNLOCK = 0, LOCK = 1, FAILURE = 2;
     private static final Executor IO = Executors.newSingleThreadExecutor();
     private static Database database;
     private static Session active;
@@ -26,13 +29,13 @@ final class StatsHistory {
     static final class Entry {
         final long start, end;
         final String pkg;
-        final boolean locked;
+        final int kind;
 
-        Entry(long start, long end, String pkg, boolean locked) {
+        Entry(long start, long end, String pkg, int kind) {
             this.start = start;
             this.end = end;
             this.pkg = pkg;
-            this.locked = locked;
+            this.kind = kind;
         }
     }
 
@@ -132,20 +135,22 @@ final class StatsHistory {
         }
     }
 
-    static void phone(Context c, String series, String day, long at, boolean locked) {
+    static void phone(Context c, String series, String day, long at, int kind) {
         end(c);
         if (series == null || series.isEmpty()) return;
         Context app = c.getApplicationContext();
         IO.execute(() -> {
             try {
                 ContentValues row = values(series, day, at, at);
-                row.put("locked", locked);
+                row.put("locked", kind);
                 db(app).insertOrThrow("events", null, row);
             } catch (RuntimeException unavailable) {
                 Log.w("HourBack", "Could not save a phone state change.");
             }
         });
     }
+
+    static void afterWrites(Runnable done) { IO.execute(done); }
 
     static void page(Context c, String series, String day, int offset, int limit, Callback callback) {
         if (active != null) active.save(c);
@@ -160,7 +165,7 @@ final class StatsHistory {
                 try (Cursor cursor = db(app).rawQuery(query, args)) {
                     while (cursor.moveToNext()) {
                         rows.add(new Entry(cursor.getLong(0), cursor.getLong(1),
-                            cursor.getString(2), cursor.getInt(3) != 0));
+                            cursor.getString(2), cursor.getInt(3)));
                     }
                 } catch (RuntimeException unavailable) {
                     main.post(() -> callback.loaded(null));

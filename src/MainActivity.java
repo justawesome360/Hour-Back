@@ -56,6 +56,13 @@ public final class MainActivity extends Activity {
     private int openedSignalId = -1;
     private final ArrayList<Runnable> meters = new ArrayList<>();
     private final Button[] navigation = new Button[5];
+    private boolean[] expanded = new boolean[navigation.length];
+
+    Advanced advanced(LinearLayout parent, String summary) {
+        int section = tab;
+        return new Advanced(parent, summary, expanded[section], open -> expanded[section] = open);
+    }
+
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
@@ -85,6 +92,7 @@ public final class MainActivity extends Activity {
         store = Store.get(this);
         stats = new StatsView(this, this::render);
         tab = state == null ? LIMITERS : state.getInt("tab", LIMITERS);
+        if (state != null && state.getBooleanArray("expanded") != null) expanded = state.getBooleanArray("expanded");
         openSignal(getIntent());
 
         picker = new Backdrop.Picker(this);
@@ -146,6 +154,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle state) {
         state.putInt("tab", tab);
+        state.putBooleanArray("expanded", expanded);
         super.onSaveInstanceState(state);
     }
 
@@ -161,6 +170,10 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
+        if (request == UnlockAdmin.REQUEST) {
+            UnlockAdmin.result(this, result);
+            return;
+        }
         if (AlertMedia.result(this, request, result, data)) return;
         if (!SettingsExtras.result(this, request, result, data) && !picker.onResult(request, result, data)) {
             super.onActivityResult(request, result, data);
@@ -219,6 +232,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        UnlockAdmin.reconcile(this);
         visible = true;
         shownTab = tab;
         store.refresh(System.currentTimeMillis());
@@ -360,8 +374,14 @@ public final class MainActivity extends Activity {
         menu.button("Focus profiles & Pomodoro", () -> { menu.close(); Profiles.open(this); });
         if (Rewards.enabled(this)) menu.button("Time bank", () -> { menu.close(); Rewards.open(this); });
         menu.button("Stats", () -> { menu.close(); navigation[STATS].performClick(); });
-        menu.button("Website blocking", () -> { menu.close(); SiteService.settings(this); });
-        menu.button("Emergency unlock history", () -> {
+        menu.button("Trash", () -> { menu.close(); openTrash(); });
+        menu.button("Settings", () -> {
+            menu.close();
+            navigation[SETTINGS].performClick();
+        });
+        LinearLayout more = new Advanced(menu.box, "Website blocking and emergency history").body;
+        Ui.add(more, Ui.button(this, "Website blocking", () -> { menu.close(); SiteService.settings(this); }), 6);
+        Ui.add(more, Ui.button(this, "Emergency unlock history", () -> {
             menu.close();
             Panel log = new Panel(this,"Emergency history");
             log.text(store.preferences.getString("emergencyLog","No unlocks yet."));
@@ -372,12 +392,7 @@ public final class MainActivity extends Activity {
                 log.close();
             });
             log.open();
-        });
-        menu.button("Trash", () -> { menu.close(); openTrash(); });
-        menu.button("Settings", () -> {
-            menu.close();
-            navigation[SETTINGS].performClick();
-        });
+        }), 4);
         menu.open();
     }
 
@@ -389,9 +404,54 @@ public final class MainActivity extends Activity {
 
     private void renderSettings() {
         Ui.add(content, Ui.button(this, "Trash · manage deleted items", this::openTrash), 8);
-        Rewards.settings(this,content,this::render);
+        picker.appearance(content, this::render, () -> !store.allLocked());
+        LinearLayout extras = Ui.column(this);
+        SettingsExtras.add(this, content, extras);
+        LinearLayout more = advanced(content, "Time bank, alert defaults, popup launcher, emergency unlock and backups").body;
+        Rewards.settings(this, more, this::render);
+        alertDefaults(more);
+        LinearLayout launch = Ui.card(this);
+        Ui.add(more, launch, 12);
+        Ui.add(launch, Ui.label(this, "Popup launcher", 18, Ui.TEXT, true), 0);
+        TextView count = Ui.label(this, store.defaultApps.size() + " apps selected", 14, Ui.MUTED, false);
+        Ui.add(launch, count, 6);
+        Ui.add(launch, changeButton("Choose default apps", () -> {
+            Set<String> selected = new LinkedHashSet<>(store.defaultApps);
+            pickApps(selected, count, true, () -> {
+                if (allowChanges()) {
+                    store.defaultApps = selected;
+                    store.saveSettings();
+                }
+                render();
+            });
+        }), 6);
+
+        LinearLayout focus = Ui.card(this);
+        Ui.add(more, focus, 12);
+        Ui.add(focus, Ui.label(this, "During a block", 18, Ui.TEXT, true), 0);
+        CheckBox warn = check(focus, "Show a reminder when I open Android Settings", store.warnInSettings);
+        warn.setEnabled(!store.allLocked());
+        warn.setOnClickListener(v -> {
+            if (allowChanges()) {
+                store.warnInSettings = warn.isChecked();
+                store.saveSettings();
+            }
+            render();
+        });
+        if (store.warnInSettings) {
+            Ui.add(focus, Ui.label(this, store.warning, 15, Ui.MUTED, false), 6);
+            Ui.add(focus, changeButton("Edit reminder text", this::editWarning), 6);
+        }
+        Ui.add(focus, Ui.label(this, "Emergency unlock · " + EmergencyActivity.description(this),
+            14, Ui.MUTED, false), 10);
+        Ui.add(focus, changeButton("Change unlock requirement", () -> Emergency.configure(this)), 6);
+        Ui.add(more, extras, 0);
+        SettingsExtras.about(this, content);
+    }
+
+    private void alertDefaults(LinearLayout parent) {
         LinearLayout alerts = Ui.card(this);
-        Ui.add(content, alerts, 12);
+        Ui.add(parent, alerts, 12);
         Ui.add(alerts, Ui.label(this, "Alarms and reminders", 18, Ui.TEXT, true), 0);
         Ui.add(alerts, Ui.label(this, "Enable a setting here for every alert, or leave it off and choose for each one.",
             14, Ui.MUTED, false), 6);
@@ -427,44 +487,6 @@ public final class MainActivity extends Activity {
         if (!Alerts.fullScreenAllowed(this)) {
             Ui.add(alerts, changeButton("Allow full-screen alerts", () -> Alerts.requestFullScreen(this)), 4);
         }
-
-        LinearLayout launch = Ui.card(this);
-        Ui.add(content, launch, 12);
-        Ui.add(launch, Ui.label(this, "Popup launcher", 18, Ui.TEXT, true), 0);
-        TextView count = Ui.label(this, store.defaultApps.size() + " apps selected", 14, Ui.MUTED, false);
-        Ui.add(launch, count, 6);
-        Ui.add(launch, changeButton("Choose default apps", () -> {
-            Set<String> selected = new LinkedHashSet<>(store.defaultApps);
-            pickApps(selected, count, true, () -> {
-                if (allowChanges()) {
-                    store.defaultApps = selected;
-                    store.saveSettings();
-                }
-                render();
-            });
-        }), 6);
-
-        LinearLayout focus = Ui.card(this);
-        Ui.add(content, focus, 12);
-        Ui.add(focus, Ui.label(this, "During a block", 18, Ui.TEXT, true), 0);
-        CheckBox warn = check(focus, "Show a reminder when I open Android Settings", store.warnInSettings);
-        warn.setEnabled(!store.allLocked());
-        warn.setOnClickListener(v -> {
-            if (allowChanges()) {
-                store.warnInSettings = warn.isChecked();
-                store.saveSettings();
-            }
-            render();
-        });
-        if (store.warnInSettings) {
-            Ui.add(focus, Ui.label(this, store.warning, 15, Ui.MUTED, false), 6);
-            Ui.add(focus, changeButton("Edit reminder text", this::editWarning), 6);
-        }
-        Ui.add(focus, Ui.label(this, "Emergency unlock · " + EmergencyActivity.description(this),
-            14, Ui.MUTED, false), 10);
-        Ui.add(focus, changeButton("Change unlock requirement", () -> Emergency.configure(this)), 6);
-        picker.appearance(content, this::render, () -> !store.allLocked());
-        SettingsExtras.add(this,content,this::render);
     }
 
     private void editWarning() {
@@ -544,6 +566,11 @@ public final class MainActivity extends Activity {
         if (store.limiters.isEmpty()) {
             Ui.add(content, Ui.label(this, "Set a shared time allowance for the apps you select.", 15, Ui.MUTED, false), 8);
         }
+        LinearLayout tools = advanced(content, Rewards.enabled(this)
+            ? "Focus profiles, website blocking and time bank" : "Focus profiles, Pomodoro and website blocking").body;
+        Ui.add(tools, Ui.button(this, "Focus profiles & Pomodoro", () -> Profiles.open(this)), 6);
+        Ui.add(tools, Ui.button(this, "Website blocking", () -> SiteService.settings(this)), 4);
+        if (Rewards.enabled(this)) Ui.add(tools, Ui.button(this, "Time bank", () -> Rewards.open(this)), 4);
         Set<String> folders = new LinkedHashSet<>();
         for (Limiter r:store.limiters.values()) if (!r.folder.isEmpty()) folders.add(r.folder);
         if (!folders.contains(folderFilter)) folderFilter="";
@@ -638,7 +665,6 @@ public final class MainActivity extends Activity {
         }
         LinearLayout form = form();
         EditText title = field(form, "Name", current == null ? "" : current.title, false);
-        EditText folder = field(form, "Folder (optional)", current == null ? "" : current.folder, false);
         EditText allowance = field(form, "Minutes of use", current == null ? "20" : String.valueOf(current.allowanceMinutes), true);
         EditText block = field(form, "Minutes to block", current == null ? "10" : String.valueOf(current.blockMinutes), true);
         Set<String> selected = new LinkedHashSet<>();
@@ -648,18 +674,22 @@ public final class MainActivity extends Activity {
         TextView selection = Ui.label(this, selected.size() + " apps selected", 14, Ui.MUTED, false);
         Ui.add(form, selection, 10);
         Ui.add(form, Ui.button(this, "Choose apps", () -> pickApps(selected, selection, false, null)), 0);
-        CheckBox recents = check(form, "Count time in Recents", current != null && current.countRecents);
-        Ui.add(form, Ui.label(this, "Counts time in Recents when your launcher reports it. If you hit the limit there, Hour Back takes you Home once. You can reopen Recents.",
-            13, Ui.MUTED, false), 0);
         Spinner lockMode = spinner(form, "During a block", new String[] {
             "Lock this limiter", "Lock changes across Hour Back", "Allow changes"
         }, current == null ? Limiter.LOCK_THIS : current.lockMode);
-        CheckBox allow = Rewards.enabled(this) ? check(form, "Allow earned time during strict blocks", current != null && current.allowRewards) : null;
-        LimitOptions options = new LimitOptions(form, current);
-        CheckBox home = check(form, "Block the home screen", current != null && current.blockHome);
-        Ui.add(form, Ui.label(this, "While Home is blocked, dismissing the popup brings it right back. Use Open Hour Back to enter the app.",
+        Advanced advanced = new Advanced(form, "Schedules, warnings, screen locking and popup options");
+        LinearLayout more = advanced.body;
+        EditText folder = field(more, "Folder (optional)", current == null ? "" : current.folder, false);
+        CheckBox recents = check(more, "Count time in Recents", current != null && current.countRecents);
+        Ui.add(more, Ui.label(this, "Counts time in Recents when your launcher reports it. If you hit the limit there, Hour Back takes you Home once. You can reopen Recents.",
             13, Ui.MUTED, false), 0);
-        Spinner launcher = spinner(form, "Popup launcher", new String[] {
+        CheckBox allow = Rewards.enabled(this) ? check(more, "Allow earned time during strict blocks", current != null && current.allowRewards) : null;
+        LimitOptions options = new LimitOptions(advanced, current);
+        Ui.add(more, Ui.label(this, "Home screen and popup", 16, Ui.MINT, true), 14);
+        CheckBox home = check(more, "Block the home screen", current != null && current.blockHome);
+        Ui.add(more, Ui.label(this, "While Home is blocked, dismissing the popup brings it right back. Use Open Hour Back to enter the app.",
+            13, Ui.MUTED, false), 0);
+        Spinner launcher = spinner(more, "Popup launcher", new String[] {
             "Off", "Default apps", "Choose for this limiter", "All installed apps"
         }, current == null ? Limiter.LAUNCHER_OFF : current.launcher);
         Set<String> shortcuts = new LinkedHashSet<>();
@@ -670,7 +700,7 @@ public final class MainActivity extends Activity {
         TextView shortcutCount = Ui.label(this, shortcuts.size() + " apps selected", 14, Ui.MUTED, false);
         Ui.add(customize, shortcutCount, 4);
         Ui.add(customize, Ui.button(this, "Choose shortcuts", () -> pickApps(shortcuts, shortcutCount, true, null)), 2);
-        Ui.add(form, customize, 0);
+        Ui.add(more, customize, 0);
         customize.setVisibility(View.GONE);
         launcher.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             @Override public void onNothingSelected(android.widget.AdapterView<?> parent) {}
@@ -683,10 +713,10 @@ public final class MainActivity extends Activity {
                 launcher.setSelection(store.defaultApps.isEmpty() ? Limiter.LAUNCHER_ALL : Limiter.LAUNCHER_DEFAULT);
             }
         });
-        EditText message = field(form, "Popup message · one choice per line", current == null ? "" : current.message, false);
+        EditText message = field(more, "Popup message · one choice per line", current == null ? "" : current.message, false);
         message.setSingleLine(false);
         message.setMaxLines(4);
-        Backdrop.Selection art = picker.limiter(form, current == null ? "" : current.image);
+        Backdrop.Selection art = picker.limiter(more, current == null ? "" : current.image);
         AlertDialog.Builder builder = editor(current == null ? "New limiter" : "Edit limiter", form);
         if (current != null) {
             builder.setNeutralButton("Delete", (dialog, which) -> confirmDelete(current));
@@ -710,16 +740,21 @@ public final class MainActivity extends Activity {
                 return;
             }
             if (!art.ready()) {
+                advanced.show();
                 toast("Please wait for the image to finish loading.");
                 return;
             }
             int launcherMode = launcher.getSelectedItemPosition();
             if (launcherMode == Limiter.LAUNCHER_CUSTOM && shortcuts.isEmpty()) {
+                advanced.show();
+                Advanced.reveal(customize);
                 toast("Choose at least one shortcut.");
                 return;
             }
             if (launcherMode == Limiter.LAUNCHER_DEFAULT && store.defaultApps.isEmpty()) {
-                toast("Choose default apps in Settings first.");
+                advanced.show();
+                Advanced.reveal(launcher);
+                toast("Choose default apps in Settings → Advanced features first.");
                 return;
             }
             if (current != null && store.limiters.get(current.id) != current) {
@@ -850,6 +885,7 @@ public final class MainActivity extends Activity {
                 "Allow scheduling", this::requestExact);
         }
         Ui.add(content, changeButton(alarms ? "Add alarm" : "Add reminder", () -> editSignal(null, alarms)), 12);
+        alertDefaults(advanced(content, "Lock screen, wake screen and permissions for all alerts").body);
         boolean any = false;
         for (Signal signal : store.signals.values()) {
             if (signal.alarm != alarms) {
@@ -992,15 +1028,6 @@ public final class MainActivity extends Activity {
         Ui.add(form, relative, 0);
         relative.setVisibility(View.GONE);
         Spinner scheduleMode = mode;
-        if (mode != null) {
-            mode.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
-                @Override public void onNothingSelected(android.widget.AdapterView<?> parent) {}
-                @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int index, long id) {
-                    absolute.setVisibility(index == 0 ? View.VISIBLE : View.GONE);
-                    relative.setVisibility(index == 0 || index == 4 ? View.GONE : View.VISIBLE);
-                }
-            });
-        }
         CheckBox notification = check(form, "Notification", current == null || current.notification);
         CheckBox popup = check(form, "Popup over other apps", current != null && current.popup);
         CheckBox lockScreen = check(form, "Show on lock screen", store.showAllOnLockScreen
@@ -1014,10 +1041,20 @@ public final class MainActivity extends Activity {
         Spinner sound = alarm ? null : spinner(form, "Sound", new String[] {"Simple chime", "Alarm until snoozed or completed"},
             current != null && current.looping ? 1 : 0);
         EditText snooze = field(form, "Default snooze minutes", current == null ? "5" : String.valueOf(current.snoozeMinutes), true);
-        EditText confirm = field(form, "Completion countdown seconds", current == null ? "3" : String.valueOf(current.confirmSeconds), true);
-        Ui.add(form, Ui.label(this, "Tap Completed to silence the sound, then confirm after the countdown.",
-            13, Ui.MUTED, false), 6);
         AlertOptions options = new AlertOptions(this, form, current, alarm);
+        EditText confirm = field(options.advanced.body, "Completion countdown seconds", current == null ? "3" : String.valueOf(current.confirmSeconds), true);
+        Ui.add(options.advanced.body, Ui.label(this, "Tap Completed to silence the sound, then confirm after the countdown.",
+            13, Ui.MUTED, false), 6);
+        if (mode != null) {
+            mode.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+                @Override public void onNothingSelected(android.widget.AdapterView<?> parent) {}
+                @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int index, long id) {
+                    if (index == 4) options.showConditions();
+                    absolute.setVisibility(index == 0 ? View.VISIBLE : View.GONE);
+                    relative.setVisibility(index == 0 || index == 4 ? View.GONE : View.VISIBLE);
+                }
+            });
+        }
         AlertDialog.Builder builder = editor((current == null ? "New " : "Edit ") + kind, form);
         if (current != null) {
             builder.setNeutralButton("Delete", (dialog, which) -> {
@@ -1043,6 +1080,11 @@ public final class MainActivity extends Activity {
             int snoozeTime = Ui.number(snooze, 1, 10_080);
             int confirmTime = Ui.number(confirm, 0, 600);
             if (snoozeTime < 0 || confirmTime < 0) {
+                if (confirmTime < 0) {
+                    options.advanced.show();
+                    confirm.requestFocus();
+                    Advanced.reveal(confirm);
+                }
                 return;
             }
             if (!notification.isChecked() && !popup.isChecked()) {

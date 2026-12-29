@@ -25,7 +25,7 @@ final class LimitOptions {
     private final Context context;
     private final Limiter original;
     private final LinearLayout options;
-    private final Button expand;
+    private final Advanced advanced;
     private final CheckBox daily;
     private final EditText budget;
     private final EditText rollover;
@@ -53,15 +53,12 @@ final class LimitOptions {
     private final CheckBox delayed;
     private final EditText delay;
 
-    LimitOptions(LinearLayout form, Limiter current) {
+    LimitOptions(Advanced advanced, Limiter current) {
         original = current;
         Limiter rule = current == null ? new Limiter() : current;
-        context = form.getContext();
-        options = Ui.column(context);
-        expand = Ui.button(context, "", () -> expand(options.getVisibility() != View.VISIBLE));
-        Ui.add(form, expand, 8);
-        Ui.add(form, options, 0);
-        expand(false);
+        this.advanced = advanced;
+        options = advanced.body;
+        context = options.getContext();
 
         daily = Forms.check(options, "Daily time budget", rule.dailyMinutes > 0);
         LinearLayout dailyFields = group(daily);
@@ -123,11 +120,6 @@ final class LimitOptions {
         LinearLayout changeFields = group(delayed);
         delay = number(changeFields, "Waiting period in minutes", rule.delayMinutes, 15);
         hint(changeFields, "Applies to weaker rules, pauses, disabling, deletion, and shortening this wait. Emergency unlock stays available.");
-    }
-
-    private void expand(boolean show) {
-        options.setVisibility(show ? View.VISIBLE : View.GONE);
-        expand.setText(show ? "Hide advanced limits" : "Advanced limits and schedules");
     }
 
     private LinearLayout group(CheckBox toggle) {
@@ -263,9 +255,13 @@ final class LimitOptions {
         }
         if (badWarnings || badCountdown || rule.dailyMinutes < 0 || rule.rolloverLimit < 0 || rule.maxLaunches < 0
                 || rule.penaltyMinutes < 0 || rule.breakMinutes < 0 || rule.delayMinutes < 0 || rule.relockSeconds < 1) {
-            expand(true);
-            if (badCountdown) (from < 0 ? countdownStart : countdownEnd).requestFocus();
-            else if (rule.relockSeconds < 1) relockSeconds.requestFocus();
+            advanced.show();
+            EditText invalid = badWarnings ? warnings : badCountdown ? (from < 0 ? countdownStart : countdownEnd)
+                : rule.dailyMinutes < 0 ? budget : rule.rolloverLimit < 0 ? rollover
+                : rule.maxLaunches < 0 ? launches : rule.penaltyMinutes < 0 ? increment
+                : rule.breakMinutes < 0 ? away : rule.delayMinutes < 0 ? delay : relockSeconds;
+            invalid.requestFocus();
+            Advanced.reveal(invalid);
             Toast.makeText(context, "Check the advanced limit values.", Toast.LENGTH_SHORT).show();
             return false;
         }

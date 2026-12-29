@@ -1,4 +1,5 @@
 <resources>
+    <string name="unlock_admin_description">Optional for Stats. Hour Back saves only the time and count of reported failures on this phone. It never sees what you enter and requests no erase or password reset policy. Turn this off in Stats or Android device admin settings.</string>
     <string name="limiter_access_description">Uses app identifiers and launcher window announcements to enforce your limits. During blocks it returns you Home and displays your controls. If enabled in Stats, it records app activity and phone locks and unlocks on this device. It does not inspect screen contents.</string>
     <style name="HourBackTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>

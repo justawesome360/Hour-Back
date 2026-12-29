@@ -12,6 +12,8 @@ public final class StatsDataTest {
         assert (LEGACY & HISTORY) == 0;
         assert selected(true, ~0) == ALL;
         assert selected(true, 0) == 0;
+        assert (FAILED & (ACCESSIBILITY | LEGACY)) == 0;
+        assert selected(true, 255) == 255; // Every pre-2.5 category, no administrator opt-in.
 
         // Every combination must record exactly the chosen categories.
         for (int mask = 0; mask <= ALL; mask++) {
@@ -28,6 +30,12 @@ public final class StatsDataTest {
             if (day.has("appTime")) assert day.getJSONObject("appTime").getLong(pkg) == 1000;
             assert phone(day, mask, true) == ((mask & LOCKS) != 0);
             assert phone(day, mask, false) == ((mask & UNLOCKS) != 0);
+            assert !failedUnlock(day, mask, false, true);
+            assert !failedUnlock(day, mask, true, false);
+            assert !day.has("failedUnlocks");
+            assert failedUnlock(day, mask, true, true) == ((mask & FAILED) != 0);
+            assert failedUnlock(day, mask, true, true) == ((mask & FAILED) != 0);
+            assert day.optInt("failedUnlocks") == ((mask & FAILED) == 0 ? 0 : 2);
             assert day.has("phoneLocks") == ((mask & LOCKS) != 0);
             assert day.has("phoneUnlocks") == ((mask & UNLOCKS) != 0);
             assert eventEnabled(mask, "emergency") == ((mask & EMERGENCY) != 0);
@@ -50,6 +58,6 @@ public final class StatsDataTest {
         assert date.getTimeInMillis() - midnight(date) == 14 * 3600000L;
         date.setTimeInMillis(midnight(date) - 1);
         assert key(date).equals("day20261031");
-        System.out.println("All 256 statistics category combinations and local day checks passed");
+        System.out.println("All 512 statistics category combinations, failed unlock consent and local day checks passed");
     }
 }

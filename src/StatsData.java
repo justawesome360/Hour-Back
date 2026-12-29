@@ -8,11 +8,11 @@ import org.json.JSONObject;
 // Keep the stored bits stable. Existing users retain only what they already recorded.
 final class StatsData {
     static final int TIME = 1, OPENS = 2, FOCUS = 4, ALERTS = 8, EMERGENCY = 16;
-    static final int SESSIONS = 32, LOCKS = 64, UNLOCKS = 128;
+    static final int SESSIONS = 32, LOCKS = 64, UNLOCKS = 128, FAILED = 256;
     static final int LEGACY = TIME | OPENS | FOCUS | ALERTS | EMERGENCY;
-    static final int HISTORY = SESSIONS | LOCKS | UNLOCKS;
+    static final int HISTORY = SESSIONS | LOCKS | UNLOCKS | FAILED;
     static final int ALL = LEGACY | HISTORY;
-    static final int ACCESSIBILITY = TIME | OPENS | FOCUS | HISTORY;
+    static final int ACCESSIBILITY = TIME | OPENS | FOCUS | SESSIONS | LOCKS | UNLOCKS;
 
     private StatsData() {}
 
@@ -56,6 +56,12 @@ final class StatsData {
     static boolean phone(JSONObject day, int mask, boolean locked) throws JSONException {
         if ((mask & (locked ? LOCKS : UNLOCKS)) == 0) return false;
         add(day, locked ? "phoneLocks" : "phoneUnlocks", 1);
+        return true;
+    }
+
+    static boolean failedUnlock(JSONObject day, int mask, boolean admin, boolean sameUser) throws JSONException {
+        if ((mask & FAILED) == 0 || !admin || !sameUser) return false;
+        add(day, "failedUnlocks", 1);
         return true;
     }
 

@@ -45,18 +45,19 @@ final class StatsView {
     void today() { selectedDay = null; }
 
     String state() {
-        return Stats.selected(a) + "/" + (selectedDay == null ? System.currentTimeMillis() / 60_000 : 0);
+        return Stats.selected(a) + "/" + UnlockAdmin.revision + "/"
+            + (selectedDay == null ? System.currentTimeMillis() / 60_000 : 0);
     }
 
     void controls(LinearLayout parent) {
-        Button choose = Ui.button(a, "Choose what gets logged", this::choose);
+        Button choose = Ui.button(a, "Choose what gets logged", () -> choose(false));
         choose.setBackground(Ui.background(a, Ui.MINT, 12));
         choose.setTextColor(Ui.BACKGROUND);
         Ui.textStyle(choose, 15, true);
         Ui.add(parent, choose, 12);
     }
 
-    private void choose() {
+    private void choose(boolean showAdvanced) {
         LinearLayout form = Ui.column(a);
         int pad = Ui.dp(a, 20);
         form.setPadding(pad, 0, pad, pad);
@@ -64,16 +65,8 @@ final class StatsView {
         boolean locked = Store.get(a).allLocked();
         Ui.add(form, Ui.label(a, "Only checked categories are recorded. Unchecking one stops new entries and keeps your history on this phone.", 14, Ui.MUTED, false), 8);
         if (locked) Ui.add(form, Ui.label(a, "During a locked break you can turn logging off. Wait until the break ends to turn it back on.", 14, Ui.AMBER, false), 8);
-        CheckBox[] checks = new CheckBox[OPTIONS.length + 1];
+        CheckBox[] checks = new CheckBox[OPTIONS.length];
         LinearLayout actions = row();
-        if (!locked) {
-            expand(actions, Ui.button(a, "Select all", () -> {
-                for (CheckBox check : checks) check.setChecked(true);
-            }));
-        }
-        expand(actions, Ui.button(a, "Uncheck all", () -> {
-            for (CheckBox check : checks) check.setChecked(false);
-        }));
         Ui.add(form, actions, 6);
         for (int i = 0; i < OPTIONS.length; i++) {
             if (i == 0) heading(form, "Timeline");
@@ -83,13 +76,32 @@ final class StatsView {
             box.setEnabled(!locked || box.isChecked());
             checks[i] = box;
         }
-        note(form, "App, phone and limiter stats need Hour Back app limiter in Android Accessibility. Home, Recents and Android Settings are excluded from app time.");
-        heading(form, "Separate Tools history");
-        CheckBox reasons = Forms.check(form, "Save emergency unlocks and reasons in Tools",
+        note(form, "App, lock, unlock and limiter stats use Accessibility. App time excludes Home, Recents and Android Settings.");
+        Advanced extra = new Advanced(form, "Failed unlock attempts and separate emergency history");
+        if (showAdvanced || (mask & FAILED) != 0) extra.show();
+        CheckBox failed = Forms.check(extra.body, "Failed unlock attempts", (mask & FAILED) != 0);
+        boolean supported = UnlockAdmin.supported(a);
+        boolean identifiable = UnlockAdmin.canIdentifyUser(a);
+        failed.setEnabled(failed.isChecked() || (!locked && supported && identifiable));
+        if (!supported) note(extra.body, "Device administrator access is unavailable on this device.");
+        else if (!identifiable) note(extra.body, "Android 6 and 7 cannot distinguish failures across profiles. Logging is unavailable with multiple profiles.");
+        else note(extra.body, "Save to request device administrator access. Hour Back only records the time and count of failures Android reports. PINs, patterns and passwords stay private. Fingerprint and face failures may be missing.");
+        note(extra.body, "Uncheck and save to stop logging and remove access. You can also deactivate Hour Back in Android Settings under Device admin apps before uninstalling.");
+        heading(extra.body, "Separate Tools history");
+        CheckBox reasons = Forms.check(extra.body, "Save emergency unlocks and reasons in Tools",
             Panel.prefs(a).getBoolean("keepEmergencyHistory", true));
-        checks[OPTIONS.length] = reasons;
         reasons.setEnabled(!locked || reasons.isChecked());
-        note(form, "This log has its own switch and is separate from Stats.");
+        note(extra.body, "This log has its own switch and is separate from Stats.");
+        if (!locked) {
+            expand(actions, Ui.button(a, "Select standard", () -> {
+                for (CheckBox check : checks) check.setChecked(true);
+            }));
+        }
+        expand(actions, Ui.button(a, "Uncheck all", () -> {
+            for (CheckBox check : checks) check.setChecked(false);
+            reasons.setChecked(false);
+            failed.setChecked(false);
+        }));
         ScrollView scroll = new ScrollView(a);
         scroll.addView(form);
         AlertDialog dialog = new AlertDialog.Builder(a).setTitle("Choose what gets logged")
@@ -98,13 +110,21 @@ final class StatsView {
                 int chosen = 0;
                 for (int i = 0; i < OPTIONS.length; i++) if (checks[i].isChecked()) chosen |= OPTIONS[i];
                 boolean restricted = Store.get(a).allLocked();
-                Stats.configure(a, restricted ? chosen & Stats.selected(a) : chosen);
+                int previous = Stats.selected(a);
+                if (restricted) chosen &= previous;
+                boolean enable = failed.isChecked() && (!restricted || (previous & FAILED) != 0);
+                boolean ask = enable && !UnlockAdmin.active(a);
+                if (enable && !ask) chosen |= FAILED;
+                Stats.configure(a, chosen);
+                if (!enable && (previous & FAILED) != 0) UnlockAdmin.remove(a);
                 if (!restricted || !reasons.isChecked()) {
                     Panel.prefs(a).edit().putBoolean("keepEmergencyHistory", reasons.isChecked()).apply();
                 }
                 refresh.run();
+                if (ask) UnlockAdmin.request(a);
             }).show();
         Backdrop.style(dialog);
+        if (showAdvanced) Advanced.reveal(extra.body);
     }
 
     private LinearLayout row() {
@@ -128,6 +148,18 @@ final class StatsView {
     void render(LinearLayout parent) {
         int mask = Stats.selected(a);
         boolean hasStats = Stats.prefs(a).contains("started");
+        Advanced extra = a.advanced(parent, hasStats
+            ? "Failed unlock attempts and history management" : "Optional failed unlock attempts");
+        boolean enabled = (mask & FAILED) != 0;
+        note(extra.body, "Failed unlock logging is " + (enabled ? "on." : "off.") +
+            " This option uses Android device administrator access.");
+        Ui.add(extra.body, Ui.button(a, "Manage failed unlock attempts", () -> choose(true)), 4);
+        if (UnlockAdmin.active(a)) {
+            Ui.add(extra.body, Ui.button(a, "Stop logging failures and remove admin access", () -> {
+                UnlockAdmin.remove(a);
+                refresh.run();
+            }), 4);
+        }
         if (!hasStats && mask == 0) {
             LinearLayout welcome = Ui.card(a);
             Ui.add(parent, welcome, 14);
@@ -168,14 +200,14 @@ final class StatsView {
         if (times != null && times.length() > 0) appTotals(parent, times);
         note(parent, "Times are estimates based on activity Android reports. Phone events reflect the lock screen, including swipe unlocks.");
         if (hasStats) {
-            note(parent, "Stats stay on this device. First enabled " + DateFormat.getDateInstance().format(
+            note(extra.body, "Stats stay on this device. First enabled " + DateFormat.getDateInstance().format(
                 new Date(Stats.prefs(a).getLong("started", 0))) + ".");
             Button trash = Ui.button(a, "Move statistics to Trash", () -> Stats.moveToTrash(a, () -> {
                 today();
                 refresh.run();
             }));
             trash.setEnabled(!Store.get(a).allLocked());
-            Ui.add(parent, trash, 8);
+            Ui.add(extra.body, trash, 8);
         }
     }
 
@@ -241,8 +273,10 @@ final class StatsView {
         if (values.getChildCount() == 0 && data.optJSONObject("appTime") != null) {
             metric(values, "Apps used", "" + data.optJSONObject("appTime").length());
         }
-        if (values.getChildCount() == 0) return;
-        Ui.add(group, values, 0);
+        if (values.getChildCount() > 0) Ui.add(group, values, 0);
+        if (data.has("failedUnlocks") || (mask & FAILED) != 0)
+            note(group, "Failed unlock attempts · " + data.optInt("failedUnlocks"));
+        if (group.getChildCount() == 0) return;
         Ui.add(parent, group, 6);
     }
 
@@ -275,8 +309,10 @@ final class StatsView {
                 StatsHistory.Entry e = entries.get(i);
                 String time = clock.format(new Date(e.start));
                 if (e.pkg == null) {
-                    activityRow(timeline, null, e.locked ? "Phone locked" : "Phone unlocked",
-                        time, "", e.locked ? Ui.AMBER : Ui.MINT);
+                    String event = e.kind == StatsHistory.FAILURE ? "Failed unlock attempt"
+                        : e.kind == StatsHistory.LOCK ? "Phone locked" : "Phone unlocked";
+                    activityRow(timeline, null, event, time, "",
+                        e.kind == StatsHistory.UNLOCK ? Ui.MINT : Ui.AMBER);
                 } else {
                     activityRow(timeline, e.pkg, Stats.name(a, e.pkg), time + " – " + clock.format(new Date(e.end)),
                         duration(e.end - e.start), Ui.TEXT);

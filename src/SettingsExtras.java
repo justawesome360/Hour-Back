@@ -21,12 +21,13 @@ final class SettingsExtras {
         Ui.init(context);
     }
 
-    static void add(MainActivity activity, LinearLayout parent, Runnable render) {
+    static void add(MainActivity activity, LinearLayout parent, LinearLayout advanced) {
         LinearLayout looks = section(parent, "Appearance");
         change(looks, "Theme, colors and sizing", () -> Appearance.show(activity));
-        change(looks, "Import a font · TTF or OTF", () -> LocalFont.choose(activity));
-        change(looks, "Arrange popup buttons", () -> Appearance.arrange(activity));
-        LinearLayout data = section(parent, "Local backups");
+        LinearLayout custom = section(advanced, "Fonts and popup buttons");
+        change(custom, "Import a font · TTF or OTF", () -> LocalFont.choose(activity));
+        change(custom, "Arrange popup buttons", () -> Appearance.arrange(activity));
+        LinearLayout data = section(advanced, "Local backups");
         boolean enabled = Ui.preferences(activity).getBoolean("auto_backup", true);
         CheckBox automatic = Forms.check(data, "Back up when leaving Hour Back", enabled);
         automatic.setEnabled(!Store.get(activity).allLocked());
@@ -44,17 +45,23 @@ final class SettingsExtras {
         change(data, "Import settings", () -> Backups.choose(activity, false));
         change(data, "Restore local backup", () -> Backups.list(activity));
 
-        LinearLayout about = section(parent, "Hour Back 2.4.0");
-        Ui.add(about, Ui.button(activity, "Permission diagnostics", () -> diagnostics(activity)), 4);
+        Ui.add(advanced, Ui.button(activity, "Permission diagnostics", () -> diagnostics(activity)), 4);
+    }
+
+    static void about(MainActivity activity, LinearLayout parent) {
+        LinearLayout about = section(parent, "Hour Back 2.5.0");
         Ui.add(about, Ui.button(activity, "What’s new", () -> {
-            String notes = "2.4.0\nOpen Stats and choose what gets logged. Review individual app sessions, " +
+            String notes = "2.5.0\nExpand Advanced features in each tab or editor for more controls. " +
+                "In Stats, you can now opt in to failed unlock times with Android device administrator access. " +
+                "This is off by default.\n\n" +
+                "2.4.0\nOpen Stats and choose what gets logged. Review individual app sessions, " +
                 "time per app and phone locks and unlocks by day. New detailed logging starts off.\n\n" +
                 "2.3.0\nRepeat reminders every few minutes or hours, including after completion. " +
                 "Choose phone sounds or local audio, pictures, GIFs and videos for alerts. " +
                 "Restore deleted items in Tools → Trash and set how long to keep them.\n\n" +
                 "2.2.0\nChoose which limiters lock your screen when a block starts. " +
                 "After unlocking, the popup gives you five seconds by default. Change the delay or choose " +
-                "to resume the countdown when you return under Advanced limits and schedules.\n\n" +
+                "to resume the countdown when you return under Advanced features.\n\n" +
                 "2.1.0\nLock the screen from a blocker on Android 9 or newer. Leave room for edge gestures, " +
                 "choose a countdown independently of warnings, and adjust brightness, contrast, saturation and dimming.\n\n" +
                 "2.0.0\nCustom themes, blocker previews, more flexible limits, alarms and earned time. " +

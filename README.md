@@ -51,27 +51,49 @@ To download the latest version, do NOT download the source code. Unless you wann
 
 # Other:
 
-### Getting started with 2.4.0
+### Getting started with 2.5.0
 
 Open the signed APK linked at the top of the [latest release](https://github.com/justawesome360/Hour-Back/releases/latest). Tap **Update** on an existing installation. Your old limiters, alarms and reminders carry over. No account or Internet permission is required. The update button opens GitHub in your browser.
 
-### Stats in 2.4.0
+### Advanced features
+
+Each tab has an **Advanced features** button. Tap **+** to open it and **−** to close it. Your settings still apply when the section is closed. There’s also a separate section inside each limiter, reminder and alarm editor.
+
+| Where | What you’ll find under Advanced features |
+| --- | --- |
+| Limiters | Focus profiles, Pomodoro, website blocking and the time bank when enabled |
+| Edit a limiter | Recents, daily budgets, schedules, warnings, automatic locking and the popup launcher |
+| Reminders or Alarms | Shared lock-screen and wake settings for both types of alert |
+| Edit a reminder or alarm | Timing exceptions, snooze rules, media and completion countdowns. Reminders also have conditions and checklists. Alarms have vibration and dismissal challenges. |
+| Stats | Failed unlock logging and moving statistics to Trash |
+| Settings | Rewards, alert defaults, launcher shortcuts, emergency unlock, fonts, popup layout, backups and permission diagnostics |
+| Tools | Website blocking and emergency unlock history |
+
+### Failed unlock attempts
+
+This is **off by default**. To turn it on, go to **Stats → Choose what gets logged → Advanced features**, check **Failed unlock attempts**, tap **Save** and accept Android’s device administrator prompt. **Select standard** leaves this choice alone. You can use every other feature without granting administrator access.
+
+- Android may report a failed PIN, pattern or password attempt. Each reported event has a timestamp in the timeline and adds one to the daily and report totals. Hour Back never sees the credentials. Fingerprint and face failures may be missing, as may attempts before the first unlock after a restart. Android 6 and 7 devices with multiple profiles skip this logging because the event does not identify the profile.
+- The only administrator policy requested is `watch-login`. Some Android versions mention erasing data in their standard warning. Hour Back requests no wipe, password reset or device lock policy.
+- To stop, uncheck the option and save, or use **Stats → Advanced features → Stop logging failures and remove admin access**. Previous records stay in Stats. You can also deactivate Hour Back in Android’s **Device admin apps** settings, including before uninstalling.
+
+### Stats
 
 Open **Stats → Choose what gets logged**. Check the categories you want and tap **Save**. Stats start off on new installations. If you already used Statistics & goals, your totals carry over and the new timeline starts off.
 
 - **App sessions and time per app** shows the start, end and duration of each visit. Scroll below the timeline for a ranked breakdown. For just a daily total without app names, choose **Total screen time** and leave sessions and opening counts off.
-- **Phone lock times** and **Phone unlock times** are separate options. These track Android’s lock screen, including swipe unlocks. A screen turning off can happen before the phone locks. Android may delay events while asleep or miss changes if the service is interrupted. Failed unlock attempts are excluded.
+- **Phone lock times** and **Phone unlock times** are separate options. These track Android’s lock screen, including swipe unlocks. A screen turning off can happen before the phone locks. Android may delay events while asleep or miss changes if the service is interrupted.
 - Use the arrows to switch days or tap the date to pick one. Tap **Stats** again to return to today. **Reports & daily goal** has comparisons, a seven-day graph, app opening counts, blocked attempts, alert and snooze totals, and Hour Back emergency unlocks.
-- For app, phone and limiter activity, enable **Hour Back app limiter** in Android Accessibility. Foreground time is an estimate. Home, Recents and Android Settings are excluded. Recording only starts after you opt in. Hour Back does not read passwords or record screen contents.
-- Uncheck a category to stop recording it and keep its history. The popup also controls the separate **Tools → Emergency unlock history** log and its optional reasons. **Uncheck all → Save** stops both. Statistics stay on the phone and are excluded from settings backups.
-- **Move statistics to Trash** stops recording and moves the timeline, totals and goal together. Restoring them leaves recording off until you choose your categories again. Tools history can be moved to Trash separately.
+- For app activity, phone lock and unlock times and limiter activity, enable **Hour Back app limiter** in Android Accessibility. Foreground time is an estimate. Home, Recents and Android Settings are excluded. Recording only starts after you opt in. Hour Back does not read passwords or record screen contents.
+- Uncheck a category to stop recording it and keep its history. The popup also controls the separate **Tools → Advanced features → Emergency unlock history** log and its optional reasons. **Uncheck all → Save** stops both. Statistics stay on the phone and are excluded from settings backups.
+- **Stats → Advanced features → Move statistics to Trash** stops recording and moves the timeline, totals and goal together. Restoring them leaves recording off until you choose your categories again. Tools history can be moved to Trash separately.
 
 ### Reminders and alarms in 2.3.0
 
 Want a reminder one hour after you actually finish something? Choose **Repeat → Every X hours**, enter **1**, then check **Repeat after completion**. If you finish at 10:17, the next reminder will be at 11:17. Snoozing won’t start the clock. Choose **Every X minutes** for shorter intervals. Leave the checkbox off to stick to the original schedule.
 
-- Open **Sound selection** on a reminder or **Sound and vibration** on an alarm. Choose a phone notification sound, alarm tone or ringtone, or pick your own audio file. A chime plays once and a ringing alarm repeats.
-- Open **Picture or video** to attach a photo, GIF or video. GIFs and videos play once unless you turn on looping. **Include video audio** plays the soundtrack alongside the chime or alarm. It starts muted by default.
+- Open **Sound selection** on a reminder or alarm. Choose a phone notification sound, alarm tone or ringtone, or pick your own audio file. A chime plays once and a ringing alarm repeats.
+- Open **Advanced features → Picture or video** to attach a photo, GIF or video. GIFs and videos play once unless you turn on looping. **Include video audio** plays the soundtrack alongside the chime or alarm. It starts muted by default.
 - See the attachment in the popup or tap the notification to open the alert. Anyone who can see an enabled lock-screen popup may see the attachment too. Keep the original files on the phone. Try **More → Test now** to check that your device can play them.
 
 ### Trash
@@ -80,11 +102,11 @@ Open **Tools → Trash** or **Settings → Trash** to restore an item, delete it
 
 Deleted reminders, alarms, limiters, reward tasks and focus profiles go here. You can also recover cleared statistics, emergency history, removed website filters, backgrounds and alert attachments. Emptying Trash leaves original media files on your phone.
 
-In a reminder, expand **Repeats and snoozing** and turn on **Move to Trash after completion** to keep a copy when you finish. Each completed repeat gets its own copy, and the next one stays scheduled. Restoring a completed reminder creates a one-time reminder at a new time. Limiters restored from Trash start disabled for review.
+In a reminder, expand **Advanced features → Repeats and snoozing** and turn on **Move to Trash after completion** to keep a copy when you finish. Each completed repeat gets its own copy, and the next one stays scheduled. Restoring a completed reminder creates a one-time reminder at a new time. Limiters restored from Trash start disabled for review.
 
 ### Automatic screen locking in 2.2.0
 
-Edit a limiter, expand **Advanced limits and schedules** and turn on **Lock screen when this block starts**. Each limiter starts with this option off. It uses the existing app limiter Accessibility service on Android 9 or newer.
+Edit a limiter, expand **Advanced features** and turn on **Lock screen when this block starts**. Each limiter starts with this option off. It uses the existing app limiter Accessibility service on Android 9 or newer.
 
 When the block starts while you’re using a selected app, the phone locks immediately. This works on blocked Home and when counted time runs out in Recents too. If the block starts while you’re elsewhere, you can keep using that app.
 
@@ -94,32 +116,32 @@ If you leave for another app, **Restart the countdown** gives you the full delay
 
 ### Popup and background controls
 
-- Tap **Lock screen** on a live blocker popup to put the display to sleep and lock the phone. Android 9 or later is required. The phone stays powered on. You can move the button in **Settings → Appearance → Arrange popup buttons**.
+- Tap **Lock screen** on a live blocker popup to put the display to sleep and lock the phone. Android 9 or later is required. The phone stays powered on. You can move the button in **Settings → Advanced features → Arrange popup buttons**.
 - The blocker menu leaves the edges free for Android navigation and sits below notifications and Quick Settings on the standard Android window path. If you use Edge Gestures, try increasing **Settings → Appearance → Theme, colors and sizing → Space for edge gestures**. It defaults to 28 dp on each side. Some phones restrict which floating windows can appear together.
-- In a limiter’s **Advanced limits and schedules**, turn on **Show a countdown before blocking**. Set when to start and stop displaying the seconds remaining. For example, 30 to 5 shows the last 30 through 5 seconds, then hides the timer for the final few seconds. This works independently of **Warn before time runs out**.
+- In a limiter’s **Advanced features**, turn on **Show a countdown before blocking**. Set when to start and stop displaying the seconds remaining. For example, 30 to 5 shows the last 30 through 5 seconds, then hides the timer for the final few seconds. This works independently of **Warn before time runs out**.
 - Choose a photo, then open **Settings → Background → Adjust background** for a live preview of brightness, contrast, saturation, blur and dimming. The **Dim overlay** slider starts at the original 69%. Set it to 0% to remove the tint. **Reset** restores defaults and **Save** applies the adjustments to app and blocker backgrounds.
 
 ### Limiters
 
 Enable **Hour Back app limiter** under Android Accessibility. On some phones, try enabling it first, then open Hour Back’s Android app info and choose **Allow restricted settings**. The main limiter observes foreground app identifiers and launcher announcements. It does not request screen contents.
 
-- Choose a group of apps and a shared allowance and break. In **Advanced limits and schedules**, add a daily budget, reset time, rollover cap, opening limit, weekday schedule, increasing block duration or continuous time away. The base allowance still applies. Returning too soon can restart a continuous break.
+- Choose a group of apps and a shared allowance and break. In **Advanced features**, add a daily budget, reset time, rollover cap, opening limit, weekday schedule, increasing block duration or continuous time away. The base allowance still applies. Returning too soon can restart a continuous break.
 - Choose warning times, ask for an intention and session length before opening, or delay changes that relax a limit. Place limiters in folders, hold and drag a title to reorder, or use **Test** for a preview. Duplicates start disabled.
 - A block can lock a single limiter, all settings or neither. If Home is blocked, dismissing the popup on Home brings it back. **Launch an app** shows a grid of shortcuts. Existing limits still apply. With Recents counting enabled, reaching a limit there takes you Home once. You can reopen Recents. Detection depends on your launcher.
-- In **Tools → Website blocking**, optionally configure domains, then enable **Hour Back website filter** separately in Accessibility. This permission allows screen access. The filter checks supported browser address bars locally and sends Back on a match. Hidden address bars, embedded views, browser versions and unsupported browsers can prevent detection. The filter does not log URLs.
+- In **Tools → Advanced features → Website blocking**, optionally configure domains, then enable **Hour Back website filter** separately in Accessibility. This permission allows screen access. The filter checks supported browser address bars locally and sends Back on a match. Hidden address bars, embedded views, browser versions and unsupported browsers can prevent detection. The filter does not log URLs.
 
 ### Tools
 
 - **Focus profiles & Pomodoro** groups limiters and alerts into timed focus rounds and breaks. Linked alerts only run in active focus periods. An overdue one can fire when a round starts. Keep essential alarms independent. Select a profile to use with the Android Quick Settings tile. Add the Home widget to see remaining time.
-- **Time bank** appears after you enable rewards in Settings. Create tasks and claim minutes on the honor system. Set daily and balance caps, carryover, confirmation and eligible apps. Optionally earn minutes automatically from time spent in selected productive apps. Spending starts a continuous timed pass for one app. Each strict limiter needs explicit permission to accept earned time.
+- **Time bank** appears after you enable rewards in **Settings → Advanced features**. Create tasks and claim minutes on the honor system. Set daily and balance caps, carryover, confirmation and eligible apps. Optionally earn minutes automatically from time spent in selected productive apps. Spending starts a continuous timed pass for one app. Each strict limiter needs explicit permission to accept earned time.
 - **Stats** also has its own main tab. Open **Reports & daily goal** for daily, weekly, monthly and yearly comparisons.
-- **Emergency unlock** defaults to 20 random letters and one minute. Choose one app, one limiter or everything. A full unlock also silences current alerts. Type an optional reason for your local history. To change the challenge or waiting period, solve the current challenge in Settings. History can be cleared separately from statistics.
+- **Emergency unlock** defaults to 20 random letters and one minute. Choose one app, one limiter or everything. A full unlock also silences current alerts. Type an optional reason for your local history. To change the challenge or waiting period, solve the current challenge in **Settings → Advanced features**. History can be cleared separately from statistics.
 
 ### Reminders and alarms
 
 Use **Repeat** and the expandable controls in the editor for recurring intervals, random windows, weekend exceptions, yearly holiday dates and snooze limits. Reminders can use checklists, app usage, prerequisites and escalation. App conditions require the limiter service. For alarms, choose local audio, a volume ramp, vibration pattern, dismissal challenge or a second wake-up check. Scanning requires an installed ZXing-compatible QR scanner. **More** lets you duplicate, test, skip recurring occurrences, complete reminders early and delete with undo.
 
-Screen wake and lock-screen controls can be set globally or per alert. Lock-screen controls reveal alert titles and allow interactions before unlocking. Check **Settings → Permission diagnostics** for notification, overlay, exact alarm and full-screen permissions. Android power restrictions and Do Not Disturb can affect delivery. Test important alarms on your own device.
+Screen wake and lock-screen controls can be set globally or per alert. Lock-screen controls reveal alert titles and allow interactions before unlocking. Check **Settings → Advanced features → Permission diagnostics** for notification, overlay, exact alarm and full-screen permissions. Android power restrictions and Do Not Disturb can affect delivery. Test important alarms on your own device.
 
 ### Personalization and backup
 
@@ -129,7 +151,7 @@ Automatic local backups keep up to three changed settings snapshots. Export a ZI
 
 ### Building from source
 
-Use a JDK, Android SDK Platform 35, Build Tools 35.0.0 and zip. Set `ANDROID_HOME`, `APK_KEYSTORE` and `APK_KEY_ALIAS` and run `./build.sh`. The signed APK goes to `build/hour-back-2.4.0.apk`. Keep the signing key private and use the same one for future releases. Minimum Android version is 6.0 (API 23). Quick Settings tiles require Android 7 or later.
+Use a JDK, Android SDK Platform 35, Build Tools 35.0.0 and zip. Set `ANDROID_HOME`, `APK_KEYSTORE` and `APK_KEY_ALIAS` and run `./build.sh`. The signed APK goes to `build/hour-back-2.5.0.apk`. Keep the signing key private and use the same one for future releases. Minimum Android version is 6.0 (API 23). Quick Settings tiles require Android 7 or later.
 
 Run the core checks in Bash with a JDK and Android SDK.
 

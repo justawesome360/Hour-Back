@@ -29,21 +29,49 @@ final class AlertOptions {
     private String app, qr;
     private final AlertSound selectedSound;
     private final AlertMedia.Editor media;
+    final Advanced advanced;
+    private final Section attachment;
+    private Button chooseApp, scan;
     private CheckBox trashOnComplete;
     private final Signal initial;
 
-    private LinearLayout section(LinearLayout parent, String name) {
-        LinearLayout box = Ui.column(context);
-        Button button = Ui.button(context, name + "  ＋", () -> {});
-        button.setOnClickListener(v -> {
-            boolean open = box.getVisibility() == View.GONE;
-            box.setVisibility(open ? View.VISIBLE : View.GONE);
-            button.setText(name + (open ? "  −" : "  ＋"));
-        });
-        box.setVisibility(View.GONE);
-        Ui.add(parent, button, 6);
-        Ui.add(parent, box, 0);
-        return box;
+    // Collapse the views in place so drafts and existing options survive a toggle.
+    private static final class Section extends LinearLayout {
+        private final String name;
+        private final Button toggle;
+
+        Section(LinearLayout parent, String name) {
+            super(parent.getContext());
+            this.name = name;
+            setOrientation(VERTICAL);
+            toggle = Ui.button(getContext(), name, () -> {
+                expand(getVisibility() == GONE);
+                if (getVisibility() == VISIBLE) Advanced.reveal(this);
+            });
+            expand(false);
+            Ui.add(parent, toggle, 6);
+            Ui.add(parent, this, 0);
+        }
+
+        void expand(boolean open) {
+            setVisibility(open ? VISIBLE : GONE);
+            toggle.setText(name + (open ? "  −" : "  ＋"));
+        }
+    }
+
+    private void reveal(View field) {
+        Section section = field instanceof Section ? (Section) field
+            : field.getParent() instanceof Section ? (Section) field.getParent() : null;
+        if (section != null) {
+            advanced.show();
+            section.expand(true);
+        }
+        if (field instanceof EditText) field.requestFocus();
+        Advanced.reveal(field);
+    }
+
+    void showConditions() {
+        if (!alarm) reveal(chooseApp);
     }
 
     private void hint(LinearLayout box, String text) {
@@ -104,7 +132,11 @@ final class AlertOptions {
                 timing.setVisibility(index >= AlertSchedule.CUSTOM ? View.VISIBLE : View.GONE);
             }
         });
-        LinearLayout schedule = section(form, "Timing and exceptions");
+        selectedSound = new AlertSound(context, new Section(form, "Sound selection"), s, alarm);
+        advanced = new Advanced(form, alarm
+            ? "Snooze limits, pictures, video, vibration and dismissal challenges"
+            : "Conditions, checklists, snooze limits, pictures and video");
+        LinearLayout schedule = new Section(advanced.body, "Timing and exceptions");
         random = field(schedule, "Random window after each time in minutes", "" + s.randomMinutes, true);
         hint(schedule, "For a random time from 9 to 10, choose 9:00 and enter 60. Use 0 for an exact time.");
         weekend = field(schedule, "Weekend time", s.weekend, false);
@@ -112,7 +144,7 @@ final class AlertOptions {
         holiday = field(schedule, "Holiday time", s.holiday, false);
         hint(schedule, "Enter 24-hour times like 08:30, type skip, or leave blank. Holidays repeat yearly and take priority. Exceptions apply to calendar schedules only.");
 
-        LinearLayout behavior = section(form, alarm ? "Snooze and wake-up check" : "Repeats and snoozing");
+        LinearLayout behavior = new Section(advanced.body, alarm ? "Snooze and wake-up check" : "Repeats and snoozing");
         unlimited = check(behavior, "Unlimited snoozes", s.maxSnoozes < 0);
         limit = field(behavior, "Snoozes per occurrence · 0 disables", "" + Math.max(0, s.maxSnoozes), true);
         limit.setEnabled(!unlimited.isChecked());
@@ -125,12 +157,11 @@ final class AlertOptions {
             hint(behavior, "Each step uses the retry interval above. Escalation plays the selected sound once at first, then repeats it at the ringing stage.");
             trashOnComplete = check(behavior, "Move to Trash after completion", s.trashOnComplete);
             hint(behavior, "For a repeating reminder, only the completed occurrence goes to Trash. The next one stays scheduled.");
-            LinearLayout conditions = section(form, "Conditions and checklist");
+            LinearLayout conditions = new Section(advanced.body, "Conditions and checklist");
             hint(conditions, "After the scheduled time, wait for these conditions. App triggers need the Hour Back app limiter accessibility service.");
             app = s.app;
-            Button choose = Ui.button(context, app.isEmpty() ? "Choose an app" : app, () -> {});
-            choose.setOnClickListener(v -> pickApp(choose));
-            Ui.add(conditions, choose, 5);
+            chooseApp = Ui.button(context, app.isEmpty() ? "Choose an app" : app, () -> pickApp(chooseApp));
+            Ui.add(conditions, chooseApp, 5);
             minutes = field(conditions, "Minutes in app · 0 for when opened", "" + s.usageMinutes, true);
             ArrayList<String> names = new ArrayList<>();
             names.add("No prerequisite");
@@ -147,19 +178,19 @@ final class AlertOptions {
             tasks.setMinLines(2);
             tasks.setMaxLines(6);
         }
-        media = new AlertMedia.Editor(context, section(form, "Picture or video"), s);
-        LinearLayout audio = section(form, alarm ? "Sound and vibration" : "Sound selection");
-        selectedSound = new AlertSound(context, audio, s, alarm);
+        attachment = new Section(advanced.body, "Picture or video");
+        media = new AlertMedia.Editor(context, attachment, s);
         if (alarm) {
+            LinearLayout audio = new Section(advanced.body, "Volume and vibration");
             fade = field(audio, "Gradual volume increase · seconds, 0 for off", "" + s.fadeSeconds, true);
             vibration = field(audio, "Vibration pattern · milliseconds", s.vibration, false);
             hint(audio, "Use 300,200,300 for two pulses and a pause. Each value can be 20–5000 ms. Leave blank for none.");
-            LinearLayout dismiss = section(form, "Dismissal challenge");
+            LinearLayout dismiss = new Section(advanced.body, "Dismissal challenge");
             challenge = spinner(dismiss, "Before completion", new String[]{"None", "Solve an addition problem",
                 "Type a phrase", "Scan a QR code"}, s.challenge);
             phrase = field(dismiss, "Phrase to type", s.challenge == Signal.TYPE ? s.answer : "I am awake", false);
             qr = s.challenge == Signal.QR ? s.answer : "";
-            Button scan = Ui.button(context, qr.isEmpty() ? "Set QR code" : "Replace QR code", () -> {});
+            scan = Ui.button(context, qr.isEmpty() ? "Set QR code" : "Replace QR code", () -> {});
             scan.setOnClickListener(v -> AlertSetupActivity.launch(context, true, value -> {
                 qr = value;
                 scan.setText("Replace QR code");
@@ -171,7 +202,8 @@ final class AlertOptions {
 
     boolean escalates() { return !alarm && escalate.isChecked(); }
 
-    private boolean error(String message) {
+    private boolean error(View field, String message) {
+        reveal(field);
         Toast.makeText(context, message, Toast.LENGTH_LONG).show();
         return false;
     }
@@ -183,39 +215,41 @@ final class AlertOptions {
             : mode == AlertSchedule.CUSTOM ? Ui.number(interval, 1, 525600) : initial.interval;
         s.afterCompletion = !alarm && s.repeat == AlertSchedule.CUSTOM && afterCompletion.isChecked();
         s.randomMinutes = Ui.number(random, 0, 10080);
-        if (s.interval < 1 || s.randomMinutes < 0) return error("Check the timing fields.");
+        if (s.interval < 1) return error(mode == AlertSchedule.HOURS ? intervalHours : interval,
+            "Choose a valid repeat interval.");
+        if (s.randomMinutes < 0) return error(random, "Choose a random window from 0 to 10080 minutes.");
         if (s.repeat == AlertSchedule.CUSTOM && s.randomMinutes >= s.interval
             || s.repeat == 1 && s.randomMinutes >= 1440) {
-            return error("Use a random window shorter than the interval.");
+            return error(random, "Use a random window shorter than the interval.");
         }
         s.weekend = weekend.getText().toString().trim().toLowerCase(Locale.ROOT);
         s.holidays = holidays.getText().toString().replace(" ", "");
         s.holiday = holiday.getText().toString().trim().toLowerCase(Locale.ROOT);
-        if (!AlertSchedule.validClock(s.weekend) || !AlertSchedule.validClock(s.holiday)
-            || !AlertSchedule.validHolidays(s.holidays)) {
-            return error("Use MM-DD holiday dates and HH:mm times or skip.");
-        }
+        if (!AlertSchedule.validClock(s.weekend)) return error(weekend, "Use HH:mm or skip.");
+        if (!AlertSchedule.validClock(s.holiday)) return error(holiday, "Use HH:mm or skip.");
+        if (!AlertSchedule.validHolidays(s.holidays)) return error(holidays, "Use MM-DD holiday dates.");
         if (s.repeat == AlertSchedule.CUSTOM && (!s.weekend.isEmpty() || !s.holiday.isEmpty())) {
-            return error("Clear weekend and holiday times for minute or hour repeats.");
+            return error(s.weekend.isEmpty() ? holiday : weekend,
+                "Clear weekend and holiday times for minute or hour repeats.");
         }
         s.maxSnoozes = unlimited.isChecked() ? -1 : Ui.number(limit, 0, 100);
-        if (!unlimited.isChecked() && s.maxSnoozes < 0) return error("Choose 0–100 snoozes.");
+        if (!unlimited.isChecked() && s.maxSnoozes < 0) return error(limit, "Choose 0–100 snoozes.");
         if (alarm) {
             s.fadeSeconds = Ui.number(fade, 0, 600);
             s.vibration = vibration.getText().toString().replace(" ", "");
             s.followup = followup.isChecked();
-            if (s.fadeSeconds < 0) return error("Choose a fade between 0 and 600 seconds.");
+            if (s.fadeSeconds < 0) return error(fade, "Choose a fade between 0 and 600 seconds.");
             if (!s.vibration.isEmpty() && AlertSchedule.pattern(s.vibration) == null) {
-                return error("Enter alternating pulses and pauses, ending with a pulse. Use up to 15 values.");
+                return error(vibration, "Enter alternating pulses and pauses, ending with a pulse. Use up to 15 values.");
             }
             s.challenge = challenge.getSelectedItemPosition();
             if (s.challenge == Signal.TYPE) {
                 s.answer = phrase.getText().toString().trim();
-                if (s.answer.isEmpty()) return error("Enter a phrase to type.");
+                if (s.answer.isEmpty()) return error(phrase, "Enter a phrase to type.");
             } else if (s.challenge == Signal.QR) {
                 s.answer = qr;
                 if (qr.isEmpty() || !AlertSetupActivity.scannerAvailable(context)) {
-                    return error("Set a code with an installed ZXing-compatible QR scanner.");
+                    return error(scan, "Set a code with an installed ZXing-compatible QR scanner.");
                 }
             }
         } else {
@@ -223,14 +257,14 @@ final class AlertOptions {
             s.retryMinutes = Ui.number(retries, 0, 10080);
             s.escalating = escalates();
             if (s.retryMinutes < 0 || s.escalating && s.retryMinutes == 0) {
-                return error("Choose 1–10080 minutes between escalation steps.");
+                return error(retries, "Choose 1–10080 minutes between escalation steps.");
             }
             s.app = app;
             s.usageMinutes = app.isEmpty() ? 0 : Ui.number(minutes, 0, 10080);
-            if (s.usageMinutes < 0) return error("Check the app usage minutes.");
+            if (s.usageMinutes < 0) return error(minutes, "Check the app usage minutes.");
             s.dependency = dependencies.get(dependency.getSelectedItemPosition());
             if (s.dependency != 0 && (!store.signals.containsKey(s.dependency) || cycle(s.dependency))) {
-                return error("Choose an available prerequisite.");
+                return error(dependency, "Choose an available prerequisite.");
             }
             StringBuilder list = new StringBuilder();
             for (String line : tasks.getText().toString().split("\\n")) {
@@ -239,9 +273,9 @@ final class AlertOptions {
                 list.append(line.trim());
             }
             s.checklist = list.toString();
-            if (s.tasks().length > 100) return error("Use up to 100 checklist items.");
+            if (s.tasks().length > 100) return error(tasks, "Use up to 100 checklist items.");
         }
-        if (immediate && !s.conditional()) return error("Choose an app or prerequisite in Conditions and checklist.");
+        if (!alarm && immediate && !s.conditional()) return error(chooseApp, "Choose an app or prerequisite in Conditions and checklist.");
         // Keep the existing occurrence and original calendar anchor on unrelated edits.
         // In particular, editing a title in February must not turn the 31st into the 28th.
         boolean sameTime = s.dueAt / Limiter.MINUTE == AlertSchedule.editorTime(initial) / Limiter.MINUTE
@@ -261,7 +295,7 @@ final class AlertOptions {
         }
         s.anchor = s.dueAt;
         if (!AlertSchedule.next(s, immediate ? now - 1 : now, true)) {
-            return error("No upcoming time matches these exceptions.");
+            return error(weekend, "No upcoming time matches these exceptions.");
         }
         return applyMedia(s);
     }
@@ -272,7 +306,10 @@ final class AlertOptions {
     }
 
     private boolean applyMedia(Signal s) {
-        if (!media.apply(s)) return false;
+        if (!media.apply(s)) {
+            reveal(attachment);
+            return false;
+        }
         selectedSound.apply(s);
         return true;
     }
