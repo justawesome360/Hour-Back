@@ -66,6 +66,7 @@ final class Trash {
         write(store, bin).apply();
         Set<String> photos = new HashSet<>(), documents = new HashSet<>();
         for (Entry e : removed) {
+            if (STATS.equals(e.kind)) Stats.purge(store.context, e.item);
             photos.addAll(Backdrop.files(e.images()));
             if (e.alert() || FILES.equals(e.kind)) {
                 documents.add(e.item.optString("sound"));

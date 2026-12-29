@@ -325,7 +325,7 @@ final class Alerts {
             signal.confirmAt = previousConfirmation;
             return false;
         }
-        if (!signal.test) Stats.event(context, "snooze", Integer.toString(minutes));
+        if (!signal.test) Stats.event(context, "snooze", signal);
         Store.get(context).saveSignals();
         manager(context).cancel(NOTIFICATION_TAG, signal.id);
         changed(context);

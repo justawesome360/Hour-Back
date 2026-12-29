@@ -19,6 +19,8 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
+import static com.justawesome360.comingsoon.StatsData.*;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -28,19 +30,55 @@ import org.json.JSONObject;
 // from settings and backups. Keep one day in memory to avoid a disk write every second.
 final class Stats {
     private static final String ENABLED = "enabled";
+    private static final String FLAGS = "categories", SERIES = "historySeries";
+    private static long changedAt;
     private static String currentKey;
     private static JSONObject current;
     private static long unflushed;
 
     private Stats() {}
 
-    private static SharedPreferences prefs(Context c) {
+    static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences("activity_stats", Context.MODE_PRIVATE);
     }
 
-    private static String key(Calendar date) {
-        return String.format(Locale.US, "day%04d%02d%02d", date.get(Calendar.YEAR),
-            date.get(Calendar.MONTH) + 1, date.get(Calendar.DATE));
+    static int selected(Context c) {
+        SharedPreferences p = prefs(c);
+        return StatsData.selected(p.getBoolean(ENABLED, false), p.getInt(FLAGS, LEGACY));
+    }
+
+    static void configure(Context c, int selection) {
+        SharedPreferences p = prefs(c);
+        int mask = selection & ALL;
+        if (mask == selected(c)) return;
+        endSession(c);
+        changedAt = System.currentTimeMillis();
+        SharedPreferences.Editor edit = p.edit().putBoolean(ENABLED, mask != 0).putInt(FLAGS, mask);
+        if (mask != 0 && !p.contains("started")) edit.putLong("started", changedAt);
+        if ((mask & ALERTS) == 0) {
+            for (String key : p.getAll().keySet()) if (key.startsWith("alert")) edit.remove(key);
+        }
+        edit.apply();
+    }
+
+    private static String series(SharedPreferences p) {
+        String id = p.getString(SERIES, "");
+        if (id.isEmpty()) {
+            id = UUID.randomUUID().toString();
+            p.edit().putString(SERIES, id).apply();
+        }
+        return id;
+    }
+
+    static String history(Context c) { return prefs(c).getString(SERIES, ""); }
+
+    static void purge(Context c, JSONObject snapshot) {
+        String id = snapshot.optString(SERIES);
+        if (!id.isEmpty() && !id.equals(history(c))) StatsHistory.purge(c, id);
+    }
+
+    static JSONObject day(Context c, String key) {
+        return key.equals(currentKey) ? current : read(prefs(c), key);
     }
 
     private static JSONObject read(SharedPreferences prefs, String key) {
@@ -57,17 +95,16 @@ final class Stats {
     }
 
     private static JSONObject today(SharedPreferences prefs) {
-        String key = key(Calendar.getInstance());
+        return dataFor(prefs, key(Calendar.getInstance()));
+    }
+
+    private static JSONObject dataFor(SharedPreferences prefs, String key) {
         if (!key.equals(currentKey)) {
             flush(prefs);
             currentKey = key;
             current = read(prefs, key);
         }
         return current;
-    }
-
-    private static void add(JSONObject data, String key, long value) throws JSONException {
-        data.put(key, data.optLong(key) + value);
     }
 
     private static boolean voluntary(Context c, String pkg) {
@@ -81,30 +118,68 @@ final class Stats {
         return hasChoice;
     }
 
-    static void usage(Context c, String pkg, long elapsedMillis, boolean entering) {
-        SharedPreferences prefs = prefs(c);
-        if (!prefs.getBoolean(ENABLED, false) || pkg == null || pkg.startsWith(":")) return;
+    static void endSession(Context c) {
+        StatsHistory.end(c);
+        if (unflushed != 0) flush(prefs(c));
+    }
+
+    static void phone(Context c, boolean locked) {
+        if (locked) endSession(c);
+        int mask = selected(c);
+        if ((mask & (locked ? LOCKS : UNLOCKS)) == 0) return;
+        SharedPreferences p = prefs(c);
+        Calendar now = Calendar.getInstance();
         try {
-            JSONObject day = today(prefs);
-            if (entering) {
-                JSONObject opens = day.optJSONObject("opens");
-                if (opens == null) day.put("opens", opens = new JSONObject());
-                add(opens, pkg, 1);
+            if (StatsData.phone(dataFor(p, key(now)), mask, locked)) {
+                StatsHistory.phone(c, series(p), currentKey, now.getTimeInMillis(), locked);
+                flush(p);
             }
-            if (elapsedMillis > 0) {
-                add(day, "time", elapsedMillis);
-                if (voluntary(c, pkg)) add(day, "away", elapsedMillis);
-                unflushed += elapsedMillis;
+        } catch (JSONException ignored) {}
+    }
+
+    static void usage(Context c, String pkg, long elapsedMillis, boolean entering) {
+        int mask = selected(c);
+        if (pkg == null || pkg.startsWith(":")) return;
+        if (entering && (mask & OPENS) == 0) return;
+        if (!entering && (mask & (TIME | SESSIONS | FOCUS)) == 0) return;
+        SharedPreferences p = prefs(c);
+        Calendar date = Calendar.getInstance();
+        long now = date.getTimeInMillis();
+        long from = now - Math.max(0, elapsedMillis);
+        if (changedAt > 0) {
+            // Avoid recording the part of a sample before the user opted in.
+            if (changedAt <= now) from = Math.max(changedAt, from);
+            changedAt = 0;
+        }
+        boolean away = (mask & FOCUS) != 0 && !entering && voluntary(c, pkg);
+        try {
+            long midnight = midnight(date);
+            if (from < midnight) {
+                date.setTimeInMillis(midnight - 1);
+                sample(c, p, key(date), mask, pkg, from, midnight, false, away);
+                date.setTimeInMillis(now);
+                from = midnight;
             }
-            if (entering || unflushed >= 15_000) flush(prefs);
+            sample(c, p, key(date), mask, pkg, from, now, entering, away);
+            if (entering || unflushed >= 15_000) flush(p);
         } catch (JSONException ignored) {
             // A damaged statistics record must never interfere with enforcement.
         }
     }
 
-    static void event(Context c, String type, String detail) {
+    private static void sample(Context c, SharedPreferences p, String key, int mask, String pkg,
+                               long start, long end, boolean entering, boolean away) throws JSONException {
+        long elapsed = end - start;
+        StatsData.usage(dataFor(p, key), mask, pkg, elapsed, entering, away);
+        if (elapsed > 0 && (mask & SESSIONS) != 0) {
+            StatsHistory.app(c, series(p), key, pkg, start, end, entering);
+        }
+        unflushed += elapsed;
+    }
+
+    static void event(Context c, String type) {
         SharedPreferences prefs = prefs(c);
-        if (!prefs.getBoolean(ENABLED, false)) return;
+        if (!eventEnabled(selected(c), type)) return;
         try {
             JSONObject day = today(prefs);
             if ("emergency".equals(type)) {
@@ -113,14 +188,11 @@ final class Stats {
                 list.put(System.currentTimeMillis());
             } else if ("blocked".equals(type)) {
                 add(day, "blocked", 1);
-            } else if ("snooze".equals(type)) {
-                add(day, "minutes", Integer.parseInt(detail));
-                add(day, "snoozes", 1);
             } else {
                 return;
             }
             flush(prefs);
-        } catch (JSONException | NumberFormatException ignored) {
+        } catch (JSONException ignored) {
         }
     }
 
@@ -128,25 +200,37 @@ final class Stats {
     // same occurrence, even when they cross midnight. No alert titles are retained.
     static void event(Context c, String type, Signal s) {
         SharedPreferences prefs = prefs(c);
-        if (!prefs.getBoolean(ENABLED, false) || s.test) return;
+        if (s.test || !eventEnabled(selected(c), type)) return;
         String marker = "alert" + s.id;
         String occurrence = s.anchor + "/" + s.occurrence + "/";
         String last = prefs.getString(marker, "");
         boolean first = !last.startsWith(occurrence);
+        boolean snoozed = "snooze".equals(type);
         boolean done = "completed".equals(type);
-        if (!first && !done) return;
+        if (!first && !done && !snoozed) return;
         try {
             JSONObject day = today(prefs);
+            // Count only snoozes observed while the user had alert stats enabled.
+            String counter = marker + "Snoozes";
+            int count = first ? 0 : prefs.getInt(counter, 0);
+            if (snoozed) {
+                if (first && !s.alarm) add(day, "reminders", 1);
+                add(day, "minutes", s.snoozeMinutes);
+                add(day, "snoozes", 1);
+                prefs.edit().putInt(counter, count + 1).putString(marker, first ? occurrence + currentKey : last).apply();
+                flush(prefs);
+                return;
+            }
             String recorded = first ? currentKey : last.substring(occurrence.length());
             if (!recorded.equals(currentKey)) day = read(prefs, recorded);
             if (first && !s.alarm) add(day, "reminders", 1);
             if (done) {
                 if (!s.alarm) add(day, "completed", 1);
                 add(day, "finished", 1);
-                add(day, "finishedSnoozes", s.snoozes);
-                prefs.edit().remove(marker).apply();
+                add(day, "finishedSnoozes", count);
+                prefs.edit().remove(marker).remove(counter).apply();
             } else {
-                prefs.edit().putString(marker, occurrence + recorded).apply();
+                prefs.edit().putString(marker, occurrence + recorded).remove(counter).apply();
             }
             if (recorded.equals(currentKey)) flush(prefs);
             else prefs.edit().putString(recorded, day.toString()).apply();
@@ -156,12 +240,15 @@ final class Stats {
 
     private static final class Totals {
         long time, away;
+        int locks, phoneUnlocks;
         int blocked, reminders, completed, finished, finishedSnoozes, snoozes, minutes;
         final ArrayList<Long> unlocks = new ArrayList<>();
         final Map<String,Integer> opens = new HashMap<>();
 
         void include(JSONObject day) {
             time += day.optLong("time");
+            locks += day.optInt("phoneLocks");
+            phoneUnlocks += day.optInt("phoneUnlocks");
             away += day.optLong("away");
             blocked += day.optInt("blocked");
             reminders += day.optInt("reminders");
@@ -186,7 +273,7 @@ final class Stats {
         }
     }
 
-    private static String name(Context c, String pkg) {
+    static String name(Context c, String pkg) {
         PackageManager pm = c.getPackageManager();
         try {
             return pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
@@ -263,6 +350,8 @@ final class Stats {
             p.text(name(p.a,pkg) + " · " + totals.opens.get(pkg));
         }
         if (apps.isEmpty()) p.text("No app openings recorded.");
+        p.heading("Phone activity");
+        p.text(totals.locks + " locks · " + totals.phoneUnlocks + " unlocks");
         p.heading("Focus");
         p.text(totals.blocked + " blocked attempts");
         p.text(Ui.duration(totals.away) + " voluntarily away from limited apps");
@@ -275,7 +364,7 @@ final class Stats {
         if (totals.finished > 0) p.text(String.format(Locale.getDefault(),
             "%.1f snoozes per completed reminder or alarm", (double)totals.finishedSnoozes / totals.finished));
         p.text(totals.snoozes + " snoozes · " + totals.minutes + " minutes");
-        p.heading("Emergency unlocks · " + totals.unlocks.size());
+        p.heading("Hour Back emergency unlocks · " + totals.unlocks.size());
         Collections.sort(totals.unlocks, Collections.reverseOrder());
         DateFormat dates = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT);
         for (int i=0; i<Math.min(20, totals.unlocks.size()); i++) {
@@ -294,7 +383,8 @@ final class Stats {
 
     static boolean restore(Context c, JSONObject snapshot) {
         SharedPreferences saved = prefs(c);
-        if (saved.contains("started")) return false;
+        if (saved.contains("started") || saved.getBoolean(ENABLED, false)) return false;
+        endSession(c);
         current = null;
         currentKey = null;
         unflushed = 0;
@@ -303,7 +393,9 @@ final class Stats {
             String key = keys.next();
             if ("started".equals(key)) editor.putLong(key, snapshot.optLong(key));
             else if ("goal".equals(key)) editor.putInt(key, snapshot.optInt(key));
-            else if (snapshot.opt(key) instanceof String) editor.putString(key, snapshot.optString(key));
+            else if (!key.startsWith("alert") && snapshot.opt(key) instanceof String) {
+                editor.putString(key, snapshot.optString(key));
+            }
         }
         editor.apply();
         return true;
@@ -316,35 +408,28 @@ final class Stats {
     private static void open(Activity a, int span) {
         SharedPreferences prefs = prefs(a);
         flush(prefs);
-        boolean enabled = prefs.getBoolean(ENABLED, false);
-        Panel p = new Panel(a, "Statistics & goals");
-        p.text("Statistics are " + (enabled ? "on." : "off.") + " This device stores app opening counts, "
-            + "time in foreground apps, alert totals, blocks and unlock times. App activity requires accessibility. "
-            + "Home, Recents and Android Settings are excluded.");
-        p.edit(enabled ? "Stop recording" : "Start recording", () -> {
-            prefs.edit().putBoolean(ENABLED, !enabled).apply();
-            p.close();
-            open(a, span);
-        });
-        if (enabled || prefs.contains("started")) report(p, prefs, span);
-        if (enabled && !prefs.contains("started")) prefs.edit().putLong("started", System.currentTimeMillis()).apply();
-        if (prefs.contains("started")) {
-            p.text("First enabled " + DateFormat.getDateInstance().format(new Date(prefs.getLong("started",0))));
-            p.edit("Move statistics to Trash", () -> Backdrop.style(new AlertDialog.Builder(a)
-                .setTitle("Move statistics to Trash and stop recording?")
-                .setMessage("Your goal moves with your statistics. You can delete them permanently in Trash.")
-                .setNegativeButton("Cancel",null).setPositiveButton("Move to Trash",(d,w) -> {
-                    if (!p.editable()) return;
-                    flush(prefs);
-                    Trash.add(a, TrashBin.STATS, "Activity and goal", new JSONObject(prefs.getAll()));
-                    current = null;
-                    currentKey = null;
-                    unflushed = 0;
-                    prefs.edit().clear().apply();
-                    p.close();
-                    open(a);
-                }).show()));
-        }
+        Panel p = new Panel(a, "Reports & daily goal");
+        p.text("Totals cover only the categories and times you chose to record.");
+        report(p, prefs, span);
         p.open();
+    }
+
+    static void moveToTrash(Activity a, Runnable refresh) {
+        SharedPreferences prefs = prefs(a);
+        if (!prefs.contains("started") || Store.get(a).allLocked()) return;
+        Backdrop.style(new AlertDialog.Builder(a)
+            .setTitle("Move statistics to Trash?")
+            .setMessage("Recording will stop. Your timeline, totals and goal will stay in Trash until you restore them or they are permanently deleted. The separate emergency history stays in Tools.")
+            .setNegativeButton("Cancel", null).setPositiveButton("Move to Trash", (d,w) -> {
+                if (Store.get(a).allLocked() || !prefs.contains("started")) return;
+                endSession(a);
+                flush(prefs);
+                Trash.add(a, TrashBin.STATS, "Activity and goal", new JSONObject(prefs.getAll()));
+                current = null;
+                currentKey = null;
+                unflushed = 0;
+                prefs.edit().clear().apply();
+                refresh.run();
+            }).show());
     }
 }

@@ -136,7 +136,8 @@ public final class EmergencyActivity extends Activity {
         Spinner difficulty=change?Forms.spinner(form,"Math difficulty",new String[]{"Addition","Multiplication","Larger products"},level):null;
         EditText phrase=change?Forms.field(form,"Custom passage",passage,false):null;
         EditText wait=change?Forms.field(form,"Wait before unlocking (0–300 seconds)",String.valueOf(delay),true):null;
-        EditText reason=change?null:Forms.field(form,"Reason (optional, saved locally)","",false);
+        EditText reason=change || !prefs.getBoolean("keepEmergencyHistory",true) ? null
+            : Forms.field(form,"Reason (optional, saved locally)","",false);
         String label=change?"Save requirement":"Unlock now";
         android.widget.Button submit=Ui.button(this,label,()->{
             if (length != store.challengeLength || type!=prefs.getInt("challengeType",0) || (change && store.allLocked())) {
@@ -177,10 +178,12 @@ public final class EmergencyActivity extends Activity {
                         .putString("passRule",id.startsWith(":")?id.substring(1):"")
                         .putLong("passUntil",System.currentTimeMillis()+duration).apply();
                 }
-                String detail=names.get(position)+" · "+Ui.duration(duration)+" "+reason.getText().toString().trim();
-                String log=DateFormat.getDateTimeInstance().format(new Date())+"\n"+detail+"\n\n"+prefs.getString("emergencyLog","");
-                prefs.edit().putString("emergencyLog",log.substring(0,Math.min(6000,log.length()))).apply();
-                Stats.event(this,"emergency",detail);
+                if (reason != null && prefs.getBoolean("keepEmergencyHistory", true)) {
+                    String detail=names.get(position)+" · "+Ui.duration(duration)+" "+reason.getText().toString().trim();
+                    String log=DateFormat.getDateTimeInstance().format(new Date())+"\n"+detail+"\n\n"+prefs.getString("emergencyLog","");
+                    prefs.edit().putString("emergencyLog",log.substring(0,Math.min(6000,log.length()))).apply();
+                }
+                Stats.event(this, "emergency");
                 toast("Unlocked for " + Ui.duration(duration));
             }
             finish();

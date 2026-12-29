@@ -43,7 +43,8 @@ public final class MainActivity extends Activity {
         return visible && shownTab == (signal.alarm ? ALARMS : REMINDERS);
     }
 
-    private static final int SETTINGS = 3;
+    private static final int STATS = 3, SETTINGS = 4;
+    private StatsView stats;
     private LinearLayout root;
     private Backdrop.Picker picker;
     private Button emergency;
@@ -54,7 +55,7 @@ public final class MainActivity extends Activity {
     private final ArrayList<AlertPanel> activePanels = new ArrayList<>();
     private int openedSignalId = -1;
     private final ArrayList<Runnable> meters = new ArrayList<>();
-    private final Button[] navigation = new Button[4];
+    private final Button[] navigation = new Button[5];
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
@@ -82,6 +83,7 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         SettingsExtras.init(this);
         store = Store.get(this);
+        stats = new StatsView(this, this::render);
         tab = state == null ? LIMITERS : state.getInt("tab", LIMITERS);
         openSignal(getIntent());
 
@@ -105,23 +107,31 @@ public final class MainActivity extends Activity {
         emergency.setTextColor(Ui.AMBER);
         Ui.add(root, emergency, 2);
 
+        android.widget.HorizontalScrollView tabs = new android.widget.HorizontalScrollView(this);
+        tabs.setFillViewport(true);
         LinearLayout nav = new LinearLayout(this);
-        String[] names = {"Limiters", "Reminders", "Alarms", "Settings"};
+        String[] names = {"Limiters", "Reminders", "Alarms", "Stats", "Settings"};
         for (int i = 0; i < names.length; i++) {
             int selected = i;
             navigation[i] = Ui.button(this, names[i], () -> {
                 tab = selected;
+                if (tab == STATS) stats.today();
                 shownTab = tab;
                 AlertService.refreshIfRunning();
                 scroll.scrollTo(0, 0);
                 render();
             });
             navigation[i].setTextSize(13);
+            navigation[i].setLetterSpacing(0);
+            navigation[i].setSingleLine();
             navigation[i].setMinWidth(0);
-            navigation[i].setPadding(0, 0, 0, 0);
-            nav.addView(navigation[i], new LinearLayout.LayoutParams(0, -2, 1));
+            navigation[i].setMinimumWidth(Ui.dp(this, 48));
+            int side = Ui.dp(this, 4);
+            navigation[i].setPadding(side, 0, side, 0);
+            nav.addView(navigation[i], new LinearLayout.LayoutParams(-2, -2, 1));
         }
-        Ui.add(root, nav, 2);
+        tabs.addView(nav);
+        Ui.add(root, tabs, 2);
 
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -268,6 +278,8 @@ public final class MainActivity extends Activity {
                 state.append(limiter.id).append(limiter.changeAt).append(limiter.enabled).append(limiter.blocked(now))
                     .append(limiter.paused(now));
             }
+        } else if (tab == STATS) {
+            state.append(LimiterService.connected).append(stats.state());
         } else {
             state.append(Alerts.exactAllowed(this)).append(Alerts.notificationsAllowed(this))
                 .append(Settings.canDrawOverlays(this));
@@ -293,6 +305,7 @@ public final class MainActivity extends Activity {
             navigation[i].setBackground(Ui.background(this, i == tab ? Ui.MINT : Ui.CARD, 12));
             navigation[i].setTextColor(i == tab ? Ui.BACKGROUND : Ui.TEXT);
         }
+        if (tab == STATS) stats.controls(content);
         if (store.unlocked(System.currentTimeMillis())) {
             Runnable remaining = () -> emergency.setText("Unlocked · " + Ui.duration(store.unlockUntil - System.currentTimeMillis()));
             remaining.run();
@@ -325,6 +338,8 @@ public final class MainActivity extends Activity {
         }
         if (tab == SETTINGS) {
             renderSettings();
+        } else if (tab == STATS) {
+            stats.render(content);
         } else if (tab == LIMITERS) {
             renderLimiters();
         } else {
@@ -344,7 +359,7 @@ public final class MainActivity extends Activity {
         Panel menu = new Panel(this,"Tools");
         menu.button("Focus profiles & Pomodoro", () -> { menu.close(); Profiles.open(this); });
         if (Rewards.enabled(this)) menu.button("Time bank", () -> { menu.close(); Rewards.open(this); });
-        menu.button("Statistics & goals", () -> { menu.close(); Stats.open(this); });
+        menu.button("Stats", () -> { menu.close(); navigation[STATS].performClick(); });
         menu.button("Website blocking", () -> { menu.close(); SiteService.settings(this); });
         menu.button("Emergency unlock history", () -> {
             menu.close();

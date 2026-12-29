@@ -51,9 +51,20 @@ To download the latest version, do NOT download the source code. Unless you wann
 
 # Other:
 
-### Getting started with 2.3.0
+### Getting started with 2.4.0
 
 Open the signed APK linked at the top of the [latest release](https://github.com/justawesome360/Hour-Back/releases/latest). Tap **Update** on an existing installation. Your old limiters, alarms and reminders carry over. No account or Internet permission is required. The update button opens GitHub in your browser.
+
+### Stats in 2.4.0
+
+Open **Stats → Choose what gets logged**. Check the categories you want and tap **Save**. Stats start off on new installations. If you already used Statistics & goals, your totals carry over and the new timeline starts off.
+
+- **App sessions and time per app** shows the start, end and duration of each visit. Scroll below the timeline for a ranked breakdown. For just a daily total without app names, choose **Total screen time** and leave sessions and opening counts off.
+- **Phone lock times** and **Phone unlock times** are separate options. These track Android’s lock screen, including swipe unlocks. A screen turning off can happen before the phone locks. Android may delay events while asleep or miss changes if the service is interrupted. Failed unlock attempts are excluded.
+- Use the arrows to switch days or tap the date to pick one. Tap **Stats** again to return to today. **Reports & daily goal** has comparisons, a seven-day graph, app opening counts, blocked attempts, alert and snooze totals, and Hour Back emergency unlocks.
+- For app, phone and limiter activity, enable **Hour Back app limiter** in Android Accessibility. Foreground time is an estimate. Home, Recents and Android Settings are excluded. Recording only starts after you opt in. Hour Back does not read passwords or record screen contents.
+- Uncheck a category to stop recording it and keep its history. The popup also controls the separate **Tools → Emergency unlock history** log and its optional reasons. **Uncheck all → Save** stops both. Statistics stay on the phone and are excluded from settings backups.
+- **Move statistics to Trash** stops recording and moves the timeline, totals and goal together. Restoring them leaves recording off until you choose your categories again. Tools history can be moved to Trash separately.
 
 ### Reminders and alarms in 2.3.0
 
@@ -101,7 +112,7 @@ Enable **Hour Back app limiter** under Android Accessibility. On some phones, tr
 
 - **Focus profiles & Pomodoro** groups limiters and alerts into timed focus rounds and breaks. Linked alerts only run in active focus periods. An overdue one can fire when a round starts. Keep essential alarms independent. Select a profile to use with the Android Quick Settings tile. Add the Home widget to see remaining time.
 - **Time bank** appears after you enable rewards in Settings. Create tasks and claim minutes on the honor system. Set daily and balance caps, carryover, confirmation and eligible apps. Optionally earn minutes automatically from time spent in selected productive apps. Spending starts a continuous timed pass for one app. Each strict limiter needs explicit permission to accept earned time.
-- **Statistics & goals** is opt-in. See daily, weekly, monthly and yearly totals, comparisons, app openings, blocks, completions, snoozes and your goal. Foreground time is estimated while Accessibility is running. It excludes Home, Recents and Android Settings.
+- **Stats** also has its own main tab. Open **Reports & daily goal** for daily, weekly, monthly and yearly comparisons.
 - **Emergency unlock** defaults to 20 random letters and one minute. Choose one app, one limiter or everything. A full unlock also silences current alerts. Type an optional reason for your local history. To change the challenge or waiting period, solve the current challenge in Settings. History can be cleared separately from statistics.
 
 ### Reminders and alarms
@@ -118,7 +129,7 @@ Automatic local backups keep up to three changed settings snapshots. Export a ZI
 
 ### Building from source
 
-Use a JDK, Android SDK Platform 35, Build Tools 35.0.0 and zip. Set `ANDROID_HOME`, `APK_KEYSTORE` and `APK_KEY_ALIAS` and run `./build.sh`. The signed APK goes to `build/hour-back-2.3.0.apk`. Keep the signing key private and use the same one for future releases. Minimum Android version is 6.0 (API 23). Quick Settings tiles require Android 7 or later.
+Use a JDK, Android SDK Platform 35, Build Tools 35.0.0 and zip. Set `ANDROID_HOME`, `APK_KEYSTORE` and `APK_KEY_ALIAS` and run `./build.sh`. The signed APK goes to `build/hour-back-2.4.0.apk`. Keep the signing key private and use the same one for future releases. Minimum Android version is 6.0 (API 23). Quick Settings tiles require Android 7 or later.
 
 Run the core checks in Bash with a JDK and Android SDK.
 

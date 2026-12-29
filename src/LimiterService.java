@@ -21,6 +21,7 @@ public final class LimiterService extends AccessibilityService {
     private String foreground;
     private String beforeLock;
     private ScreenContext screens;
+    private PhoneState phoneState;
     private BlockPopup popup;
     final ScreenLock screenLock = new ScreenLock();
     private Limiter afterLock;
@@ -50,10 +51,11 @@ public final class LimiterService extends AccessibilityService {
     private final Runnable timer = new Runnable() {
         @Override
         public void run() {
-            if (interactive()) {
+            if (observePhone()) {
                 TimeWidget.update(LimiterService.this, false);
                 enforce(sample());
             } else {
+                if (!asleep) Stats.endSession(LimiterService.this);
                 asleep = true;
                 countdown.close();
                 popup.close();
@@ -97,8 +99,9 @@ public final class LimiterService extends AccessibilityService {
                 return;
             }
             if (Intent.ACTION_SCREEN_OFF.equals(action)) {
-                asleep = true;
                 sample();
+                asleep = true;
+                Stats.endSession(LimiterService.this);
                 countdown.close();
                 IntentPrompt.close();
                 handler.removeCallbacks(checkHome);
@@ -109,7 +112,7 @@ public final class LimiterService extends AccessibilityService {
                 popup.close();
             }
             sampledAt = SystemClock.elapsedRealtime();
-            if (interactive()) {
+            if (observePhone()) {
                 enforce(null);
             }
         }
@@ -123,7 +126,8 @@ public final class LimiterService extends AccessibilityService {
         store.refresh(System.currentTimeMillis());
         screenLock.observe(store.limiters, System.currentTimeMillis(), null, false, false);
         afterLock = null;
-        asleep = !interactive();
+        phoneState = new PhoneState();
+        asleep = !observePhone();
         if (popup != null) {
             popup.close();
         }
@@ -153,9 +157,18 @@ public final class LimiterService extends AccessibilityService {
             && !getSystemService(KeyguardManager.class).isKeyguardLocked();
     }
 
+    // Check the actual keyguard even on SCREEN_OFF. SCREEN_ON and USER_PRESENT
+    // can both arrive for the same unlock, or a delayed lock can occur between them.
+    private boolean observePhone() {
+        boolean awake = getSystemService(PowerManager.class).isInteractive();
+        boolean locked = getSystemService(KeyguardManager.class).isKeyguardLocked();
+        if (phoneState.changed(awake, locked)) Stats.phone(this, locked);
+        return awake && !locked;
+    }
+
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (store == null || event.getPackageName() == null || event.getClassName() == null || !interactive()) {
+        if (store == null || event.getPackageName() == null || event.getClassName() == null || !observePhone()) {
             return;
         }
         String next = screens.identify(event);
@@ -169,6 +182,7 @@ public final class LimiterService extends AccessibilityService {
         boolean changed = !next.equals(foreground);
         foreground = next;
         if (changed) {
+            Stats.endSession(this);
             IntentPrompt.close();
             long now = System.currentTimeMillis();
             boolean modified = false;
@@ -232,7 +246,9 @@ public final class LimiterService extends AccessibilityService {
         if (foreground == null || elapsed <= 0 || IntentPrompt.visible() || blocking(now) != null) return null;
         if (!foreground.startsWith(":")) {
             Alerts.onApp(this,foreground,elapsed,false);
-            Stats.usage(this,foreground,elapsed,false);
+            // A timer can observe sleep before SCREEN_OFF reaches this receiver.
+            // Never start a second visit from the tail of the same sample.
+            if (!asleep) Stats.usage(this, foreground, elapsed, false);
             Rewards.usage(this,foreground,elapsed);
         }
         if (store.unlocked(now)) return null;
@@ -328,7 +344,8 @@ public final class LimiterService extends AccessibilityService {
     private void returnHome(Limiter rule) {
         countdown.close();
         IntentPrompt.close();
-        Stats.event(this,"blocked",foreground);
+        Stats.endSession(this);
+        Stats.event(this, "blocked");
         if (performGlobalAction(GLOBAL_ACTION_HOME)) {
             sentHomeAt = SystemClock.elapsedRealtime();
             foreground = ScreenContext.HOME;
@@ -424,6 +441,7 @@ public final class LimiterService extends AccessibilityService {
     @Override
     public void onDestroy() {
         connected = false;
+        Stats.endSession(this);
         countdown.close();
         IntentPrompt.close();
         handler.removeCallbacksAndMessages(null);
