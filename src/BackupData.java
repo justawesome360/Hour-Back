@@ -78,6 +78,11 @@ final class BackupData {
         number(appearance, style, "font", 0, Ui.FONT_NAMES.length - 1);
         number(appearance, style, "font_size", 80, 140);
         number(appearance, style, "blur", 0, 100);
+        number(appearance, style, "brightness", -100, 100);
+        number(appearance, style, "contrast", 0, 200);
+        number(appearance, style, "saturation", 0, 200);
+        number(appearance, style, "dim", 0, 100);
+        number(appearance, style, "edge_space", 16, 64);
         number(appearance, style, "popup_width", 60, 98);
         number(appearance, style, "transparency", 0, 45);
         number(appearance, style, "columns", 1, 6);

@@ -19,18 +19,26 @@ import java.util.Locale;
 
 final class Appearance {
     private static final List<String> ACTIONS = Arrays.asList(
-        "dismiss", "launcher", "edit", "disable", "pause", "app", "rewards", "emergency");
-    private static final String[] LABELS = {"Dismiss", "Launcher", "Edit", "Disable", "Pause",
+        "dismiss", "lock", "launcher", "edit", "disable", "pause", "app", "rewards", "emergency");
+    private static final String[] LABELS = {"Dismiss", "Lock screen", "Launcher", "Edit", "Disable", "Pause",
         "Open Hour Back", "Earned time", "Emergency unlock"};
 
     private Appearance() {}
 
     static List<String> order(Context context) {
+        return orderedActions(Ui.preferences(context).getString("order", ""));
+    }
+
+    static List<String> orderedActions(String saved) {
         ArrayList<String> ordered = new ArrayList<>();
-        for (String action : Ui.preferences(context).getString("order", "").split(",")) {
+        for (String action : saved.split(",")) {
             if (ACTIONS.contains(action) && !ordered.contains(action)) {
                 ordered.add(action);
             }
+        }
+        // Older custom orders keep every relative position, with Lock screen after Dismiss.
+        if (ordered.contains("dismiss") && !ordered.contains("lock")) {
+            ordered.add(ordered.indexOf("dismiss") + 1, "lock");
         }
         for (String action : ACTIONS) {
             if (!ordered.contains(action)) {
@@ -60,13 +68,14 @@ final class Appearance {
             palette.addView(button, params);
         }
         Ui.add(form, palette, 6);
-        Ui.add(form, Ui.label(activity, "Brightness adjusts to keep text legible.", 13, Ui.MUTED, false), 6);
+        Ui.add(form, Ui.label(activity, "Accent brightness adjusts to keep text legible.", 13, Ui.MUTED, false), 6);
         String[] choices = LocalFont.available(activity) ? Ui.FONT_NAMES
             : Arrays.copyOf(Ui.FONT_NAMES, Ui.FONT_NAMES.length - 1);
         int selected = prefs.getInt("font", 0);
         Spinner font = Forms.spinner(form, "Font", choices, selected >= choices.length ? 0 : selected);
         SeekBar typeSize = slider(form, "Text size", 80, 140, prefs.getInt("font_size", 100), "%");
         SeekBar width = slider(form, "Popup width", 60, 98, prefs.getInt("popup_width", 92), "%");
+        SeekBar edge = slider(form, "Space for edge gestures", 16, 64, prefs.getInt("edge_space", 28), " dp");
         SeekBar transparency = slider(form, "Popup transparency", 0, 45, prefs.getInt("transparency", 0), "%");
         SeekBar grid = slider(form, "Launcher columns", 1, 6, prefs.getInt("columns", 4), "");
         SeekBar icons = slider(form, "Launcher icons", 24, 72, prefs.getInt("icon_size", 46), " dp");
@@ -81,6 +90,7 @@ final class Appearance {
                 .putInt("font", font.getSelectedItemPosition())
                 .putInt("font_size", 80 + typeSize.getProgress())
                 .putInt("popup_width", 60 + width.getProgress())
+                .putInt("edge_space", 16 + edge.getProgress())
                 .putInt("transparency", transparency.getProgress())
                 .putInt("columns", 1 + grid.getProgress())
                 .putInt("icon_size", 24 + icons.getProgress());
@@ -96,6 +106,11 @@ final class Appearance {
     }
 
     private static SeekBar slider(LinearLayout form, String name, int min, int max, int current, String suffix) {
+        return slider(form, name, min, max, current, suffix, null);
+    }
+
+    static SeekBar slider(LinearLayout form, String name, int min, int max, int current,
+                          String suffix, Runnable changed) {
         Context context = form.getContext();
         TextView label = Ui.label(context, name + " · " + current + suffix, 15, Ui.TEXT, false);
         Ui.add(form, label, 14);
@@ -109,6 +124,7 @@ final class Appearance {
             public void onStopTrackingTouch(SeekBar bar) {}
             public void onProgressChanged(SeekBar bar, int progress, boolean user) {
                 label.setText(name + " · " + (progress + min) + suffix);
+                if (user && changed != null) changed.run();
             }
         });
         Ui.add(form, slider, 0);

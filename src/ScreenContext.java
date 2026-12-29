@@ -71,6 +71,8 @@ final class ScreenContext {
     String identify(AccessibilityEvent event) {
         String pkg = event.getPackageName().toString();
         String name = event.getClassName().toString();
+        // The transient dialog belongs to the underlying screen for enforcement.
+        if (BlockActivity.class.getName().equals(name) && pkg.equals(context.getPackageName())) return null;
         boolean launcher = homePackages.contains(pkg);
         if (launcher || "com.android.systemui".equals(pkg) || pkg.endsWith(".recents")) {
             String type = name.toLowerCase(Locale.ROOT);

@@ -11,6 +11,10 @@ import android.graphics.Color;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.ColorDrawable;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.view.ContextThemeWrapper;
 import android.view.Gravity;
@@ -33,6 +37,14 @@ final class BlockPopup {
     private final Store store;
     private final Context host;
     private final boolean preview;
+    // One pending, single-use handoff on the main thread. Closing a block
+    // invalidates any delayed start before it can display stale controls.
+    private static BlockPopup waiting;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private BlockActivity activity;
+    private long request;
+    private boolean settingsWarning;
+    private final Runnable fallback = this::showFallback;
     private Context themed;
     private volatile Dialog dialog;
     private Limiter limiter;
@@ -60,14 +72,22 @@ final class BlockPopup {
     }
 
     boolean visible() {
-        return dialog != null && dialog.isShowing();
+        return waiting == this || (dialog != null && dialog.isShowing());
     }
 
     void close() {
+        handler.removeCallbacks(fallback);
+        if (waiting == this) waiting = null;
         if (dialog != null) {
             dialog.dismiss();
             dialog = null;
         }
+        if (activity != null) {
+            BlockActivity old = activity;
+            activity = null;
+            if (!old.isFinishing()) old.finish();
+        }
+        themed = null;
         limiter = null;
         time = null;
         edit = pause = disable = null;
@@ -81,6 +101,7 @@ final class BlockPopup {
             close();
             return;
         }
+        if (dialog == null) return;
         time.setText("Time limit active · " + Ui.duration(limiter.end() - now) + " left");
         boolean editable = !store.locked(limiter);
         edit.setEnabled(editable);
@@ -91,21 +112,73 @@ final class BlockPopup {
     void show(Limiter rule, boolean settings) {
         close();
         limiter = rule;
-        themed = new ContextThemeWrapper(host, Ui.theme());
-        Dialog next = new Dialog(themed, android.R.style.Theme_Material_Dialog_NoActionBar);
-        Window window = next.getWindow();
-        if (!preview) {
-            window.setType(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY);
+        settingsWarning = settings;
+        if (preview) {
+            display(host);
+            return;
         }
+        request = SystemClock.elapsedRealtimeNanos();
+        waiting = this;
+        // Some phones silently reject background activity starts. Keep controls
+        // available there with a bounded, non-modal overlay as a last resort.
+        handler.postDelayed(fallback, 2500);
+        try {
+            host.startActivity(new Intent(host, BlockActivity.class)
+                .putExtra("request", request)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
+        } catch (ActivityNotFoundException | SecurityException denied) {
+            handler.removeCallbacks(fallback);
+            showFallback();
+        }
+    }
+
+    private void showFallback() {
+        if (waiting != this) return;
+        // A launch immediately after Home can also be delayed. Accept the
+        // original ticket if Android delivers it after this temporary window.
+        display(host);
+    }
+
+    static BlockPopup attach(BlockActivity screen) {
+        BlockPopup owner = waiting;
+        if (owner == null || owner.request != screen.getIntent().getLongExtra("request", -1)) return null;
+        owner.handler.removeCallbacks(owner.fallback);
+        waiting = null;
+        if (owner.dialog != null) {
+            owner.dialog.dismiss();
+            owner.dialog = null;
+        }
+        owner.activity = screen;
+        owner.display(screen);
+        return owner;
+    }
+
+    void detached(BlockActivity screen) {
+        if (activity == screen) close();
+    }
+
+    boolean hosted() {
+        return activity != null;
+    }
+
+    void resize(BlockActivity screen) {
+        if (activity == screen && dialog != null) OverlayWindows.fit(dialog.getWindow(), screen);
+    }
+
+    private void display(Context context) {
+        boolean settings = settingsWarning;
+        Limiter rule = limiter;
+        themed = new ContextThemeWrapper(context, Ui.theme());
+        Dialog next = OverlayWindows.dialog(themed, !preview && activity == null);
+        Window window = next.getWindow();
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        ScrollView scroll = new ScrollView(themed);
+        ScrollView scroll = OverlayWindows.panel(themed);
         LinearLayout card = Ui.card(themed);
         Backdrop.applyPopup(scroll, rule.image);
         if (!Backdrop.background(rule.image).isEmpty()) {
-            card.setBackground(Ui.background(themed, Ui.CARD & 0x80ffffff, 18));
+            card.setBackground(Ui.background(themed, Backdrop.cardColor(themed, true), 18));
         }
         int transparency = Ui.preferences(host).getInt("transparency", 0);
-        window.setDimAmount(0.36f * (100 - transparency) / 100f);
         scroll.setAlpha(1 - transparency / 100f);
         scroll.addView(card);
         time = Ui.label(themed, preview ? "Preview · " + rule.blockMinutes + " min block" : "", 15, Ui.MINT, true);
@@ -124,6 +197,19 @@ final class BlockPopup {
             switch (action) {
                 case "dismiss":
                     Ui.add(card, Ui.button(themed, settings ? "Continue to Settings" : "Dismiss", next::cancel), 6);
+                    break;
+                case "lock":
+                    Button lock = control(card, "Lock screen", () -> {
+                        if (service.lockScreen()) {
+                            close();
+                        } else {
+                            Toast.makeText(host, "Android couldn’t lock the screen.", Toast.LENGTH_SHORT).show();
+                        }
+                    });
+                    if (Build.VERSION.SDK_INT < 28) {
+                        lock.setEnabled(false);
+                        lock.setText("Lock screen · Android 9+");
+                    }
                     break;
                 case "launcher":
                     if (!settings && rule.launcher != Limiter.LAUNCHER_OFF) {
@@ -168,16 +254,17 @@ final class BlockPopup {
         next.setCanceledOnTouchOutside(true);
         next.setOnCancelListener(ignored -> {
             if (next == dialog) {
+                if (!preview && activity != null && !activity.isFinishing() && service.keepHomeBlocked()) {
+                    next.show();
+                    return;
+                }
                 close();
                 if (!preview) {
                     service.onPopupDismissed();
                 }
             }
         });
-        int screen = themed.getResources().getDisplayMetrics().widthPixels;
-        int percent = Ui.preferences(host).getInt("popup_width", 92);
-        int width = Math.min(Ui.dp(themed, 640), screen * percent / 100);
-        window.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT);
+        OverlayWindows.fit(window, context);
         try {
             next.show();
             dialog = next;
@@ -186,7 +273,7 @@ final class BlockPopup {
             } else {
                 update(System.currentTimeMillis());
             }
-        } catch (WindowManager.BadTokenException | WindowManager.InvalidDisplayException unavailable) {
+        } catch (WindowManager.BadTokenException | WindowManager.InvalidDisplayException | SecurityException unavailable) {
             close();
             Toast.makeText(host, preview ? "Preview unavailable" : "Time limit active · " + rule.title, Toast.LENGTH_SHORT).show();
         }

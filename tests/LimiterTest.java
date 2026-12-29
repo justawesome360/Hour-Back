@@ -24,6 +24,66 @@ public class LimiterTest {
         return r;
     }
 
+    private static void countdown(long now) {
+        Limiter r = rule();
+        r.allowanceMinutes = 1;
+        r.usedMillis = 30_000;
+        assert r.countdownSeconds("books", now) == -1;
+        assert !r.setCountdown(0, 0);
+        assert !r.setCountdown(10, 10);
+        assert !r.setCountdown(10, 11);
+        assert !r.setCountdown(10, -1);
+        assert !r.setCountdown(Limiter.MAX_COUNTDOWN + 1, 0);
+        assert r.setCountdown(30, 5);
+        assert r.countdownSeconds("books", now) == 30;
+        assert r.countdownSeconds("other", now) == -1;
+        assert r.countdownSeconds(Limiter.RECENTS, now) == -1;
+        r.countRecents = true;
+        assert r.countdownSeconds(Limiter.RECENTS, now) == 30;
+        assert r.takeWarning() == null;
+        r.count("books", 25_000, now);
+        assert r.countdownSeconds("browser", now) == 5;
+        r.count("browser", 1_000, now);
+        assert r.countdownSeconds("books", now) == -1 && r.remaining() == 4_000;
+        assert r.setCountdown(30, 0);
+        r.warningSeconds = new int[] {3};
+        r.count("books", 1_000, now);
+        assert r.takeWarning().contains("3 sec") && r.countdownSeconds("books", now) == 3;
+        r.count("books", 2_750, now);
+        assert r.countdownSeconds("books", now) == 0 && !r.blocked(now);
+        r.count("books", 250, now);
+        assert r.blocked(now) && r.countdownSeconds("books", now) == -1;
+
+        r = rule();
+        r.setCountdown(30, 0);
+        r.dailyMinutes = 1;
+        r.refresh(now);
+        r.dailyUsed = 29_000;
+        assert r.countdownSeconds("books", now) == -1;
+        r.dailyUsed = 40_000;
+        assert r.countdownSeconds("books", now) == 20;
+        r.pauseUntil = now + M;
+        assert r.countdownSeconds("books", now) == -1;
+        r.enabled = false;
+        assert r.countdownSeconds("books", now + M) == -1;
+        r.enabled = true;
+        assert r.countdownSeconds("books", now + M) == 20;
+        r.setCountdown(0, 0);
+        assert r.countdownSeconds("books", now + M) == -1;
+
+        r = rule();
+        r.intend(1);
+        r.setCountdown(30, 0);
+        r.count("books", 33_000, now);
+        assert r.countdownSeconds("books", now) == 27;
+        // A queued edit uses current progress but retains the draft's display preferences.
+        Limiter draft = rule();
+        draft.setCountdown(60, 10);
+        draft.inheritProgress(r, now);
+        assert draft.countdownStart == 60 && draft.countdownEnd == 10;
+        assert draft.usedMillis == r.usedMillis;
+    }
+
     public static void main(String[] args) {
         TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"));
         Limiter r = rule();
@@ -61,6 +121,7 @@ public class LimiterTest {
         assert r.blocked(at(10,7,30)) && r.end() == r.focusUntil;
 
         long t = at(9,9,0);
+        countdown(t);
         r = rule();
         r.maxLaunches = 2;
         r.hourly = true;

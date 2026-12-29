@@ -306,12 +306,11 @@ public final class AlertService extends Service {
         if (signal != null) {
             Context themed = new ContextThemeWrapper(this, Ui.theme());
             panel = new AlertPanel(themed, signal, this::refresh, true);
-            overlay = new ScrollView(themed);
+            overlay = OverlayWindows.panel(themed);
             Backdrop.apply(overlay);
             overlay.setAlpha(1 - Ui.preferences(this).getInt("transparency", 0) / 100f);
             overlay.addView(panel.view);
-            int width = Math.min(Ui.dp(this, 640), getResources().getDisplayMetrics().widthPixels
-                * Ui.preferences(this).getInt("popup_width", 92) / 100);
+            int width = OverlayWindows.width(this);
             int type = Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                 : WindowManager.LayoutParams.TYPE_PHONE;
             WindowManager.LayoutParams params = new WindowManager.LayoutParams(width, -2, type,

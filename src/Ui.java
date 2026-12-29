@@ -113,7 +113,7 @@ final class Ui {
 
     static LinearLayout card(Context context) {
         LinearLayout card = column(context);
-        card.setBackground(background(context, Backdrop.hasPhoto(context) ? CARD & 0x90ffffff : CARD, 18));
+        card.setBackground(background(context, Backdrop.cardColor(context, false), 18));
         int inset = dp(context, 16);
         card.setPadding(inset, inset, inset, inset);
         return card;

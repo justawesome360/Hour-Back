@@ -6,6 +6,7 @@ import java.util.Set;
 
 final class Limiter {
     static final long MINUTE = 60_000L;
+    static final int MAX_COUNTDOWN = 7 * 24 * 60 * 60;
     String id;
     String title;
     Set<String> packages = new LinkedHashSet<>();
@@ -47,6 +48,8 @@ final class Limiter {
     int breakMinutes;
     int delayMinutes;
     int[] warningSeconds = new int[0];
+    int countdownStart;
+    int countdownEnd;
     boolean intentional;
 
     long dayStart;
@@ -103,6 +106,22 @@ final class Limiter {
             available = Math.min(available, dailyRemaining());
         }
         return intendedMillis > 0 ? Math.min(available, intendedMillis) : available;
+    }
+
+    // A zero start disables the display. Malformed settings never opt a user in.
+    boolean setCountdown(int start, int end) {
+        boolean valid = start > 0 && start <= MAX_COUNTDOWN && end >= 0 && end < start;
+        countdownStart = valid ? start : 0;
+        countdownEnd = valid ? end : 0;
+        return valid;
+    }
+
+    // Use the same balance as enforcement, including daily and intentional limits.
+    // Both endpoints are visible. -1 hides the badge without affecting app usage.
+    int countdownSeconds(String foreground, long now) {
+        if (countdownStart == 0 || !tracks(foreground) || !enabled || paused(now) || blocked(now)) return -1;
+        int seconds = (int) ((remaining() + 500) / 1_000);
+        return seconds >= countdownEnd && seconds <= countdownStart ? seconds : -1;
     }
 
     // Calendar arithmetic keeps a local reset time across changes in daylight saving.

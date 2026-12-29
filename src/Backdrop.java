@@ -1,6 +1,7 @@
 package com.justawesome360.comingsoon;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
@@ -10,18 +11,21 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
+import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.util.LruCache;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -43,6 +47,7 @@ final class Backdrop {
     private static final String PHOTO = "photo";
     private static final String BLUR = "blur";
     private static final String BOKEH = "bokeh";
+    private static final int DEFAULT_DIM = 69; // 2.0.0 painted a 0xb0 theme tint over photos.
 
     private static final Random RANDOM = new Random();
 
@@ -108,8 +113,52 @@ final class Backdrop {
         return context.getSharedPreferences("appearance", Context.MODE_PRIVATE);
     }
 
-    static boolean hasPhoto(Context context) {
-        return settings(context).contains(PHOTO);
+    static int cardColor(Context context, boolean customBackground) {
+        SharedPreferences prefs = settings(context);
+        if (!customBackground && !prefs.contains(PHOTO)) return Ui.CARD;
+        return cardTint(customBackground, prefs.getInt("dim", DEFAULT_DIM));
+    }
+
+    static int cardTint(boolean customBackground, int dim) {
+        // Reduce both layers together so 0% lets the unshaded photo show through.
+        int originalAlpha = customBackground ? 0x80 : 0x90;
+        int alpha = Math.round(originalAlpha * dim / (float) DEFAULT_DIM);
+        return (Ui.CARD & 0xffffff) | (alpha << 24);
+    }
+
+    static final class Adjustments {
+        final int brightness, contrast, saturation, dim;
+
+        Adjustments(SharedPreferences prefs) {
+            this(prefs.getInt("brightness", 0), prefs.getInt("contrast", 100),
+                prefs.getInt("saturation", 100), prefs.getInt("dim", DEFAULT_DIM));
+        }
+
+        Adjustments(int brightness, int contrast, int saturation, int dim) {
+            this.brightness = brightness;
+            this.contrast = contrast;
+            this.saturation = saturation;
+            this.dim = dim;
+        }
+
+        int overlayColor() {
+            return (Ui.BACKGROUND & 0xffffff) | (Math.round(255f * dim / 100) << 24);
+        }
+
+        // One draw-time transform for saturation, contrast around mid-gray, and brightness.
+        // Retain the source alpha. The top layer, typography and buttons are never filtered.
+        float[] matrix() {
+            float c = contrast / 100f, s = saturation / 100f;
+            float gray = (1 - s) * c;
+            float r = .213f * gray, g = .715f * gray, b = .072f * gray;
+            float k = c * s, offset = (1 - c) * 127.5f + 255f * brightness / 100;
+            return new float[]{
+                r + k, g, b, 0, offset,
+                r, g + k, b, 0, offset,
+                r, g, b + k, 0, offset,
+                0, 0, 0, 1, 0
+            };
+        }
     }
 
     static void apply(View view) {
@@ -117,7 +166,9 @@ final class Backdrop {
         String id = prefs.getString(PHOTO, "");
         if (id.isEmpty()) {
             if (view.getBackground() instanceof Wallpaper) {
-                view.setBackground(((Wallpaper) view.getBackground()).base);
+                Wallpaper previous = (Wallpaper) view.getBackground();
+                previous.cancelled = true;
+                view.setBackground(previous.base);
             }
             return;
         }
@@ -132,16 +183,23 @@ final class Backdrop {
     }
 
     private static void draw(View view, String id, int strength, boolean bokeh) {
+        draw(view, id, strength, bokeh, new Adjustments(settings(view.getContext())));
+    }
+
+    private static void draw(View view, String id, int strength, boolean bokeh, Adjustments adjustments) {
+        // Only blur changes bitmap pixels. Sliders can reuse the existing decoded or blurred image.
         String key = id + "/" + strength + "/" + bokeh;
         Drawable previous = view.getBackground();
         Wallpaper existing = previous instanceof Wallpaper ? (Wallpaper) previous : null;
         if (existing != null && existing.key.equals(key)) {
+            existing.adjust(adjustments);
             return;
         }
         if (existing != null) {
             existing.cancelled = true;
         }
         Wallpaper next = new Wallpaper(key, existing == null ? previous : existing.base);
+        next.adjust(adjustments);
         next.bitmap = Rendered.CACHE.get(key);
         view.setBackground(next);
         if (next.bitmap != null) {
@@ -182,10 +240,18 @@ final class Backdrop {
         private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
         private final Paint tint = new Paint();
         private final Rect crop = new Rect();
+        private int overlayColor;
 
         Wallpaper(String key, Drawable base) {
             this.key = key;
             this.base = base;
+        }
+
+        void adjust(Adjustments values) {
+            overlayColor = values.overlayColor();
+            paint.setColorFilter(values.brightness == 0 && values.contrast == 100 && values.saturation == 100
+                ? null : new ColorMatrixColorFilter(values.matrix()));
+            invalidateSelf();
         }
 
         @Override public void draw(Canvas canvas) {
@@ -202,7 +268,7 @@ final class Backdrop {
             int dy = (int) ((height - bounds.height() / scale) / 2);
             crop.set(dx, dy, width - dx, height - dy);
             canvas.drawBitmap(bitmap, crop, bounds, paint);
-            tint.setColor(Ui.BACKGROUND & 0xb0ffffff);
+            tint.setColor(overlayColor);
             canvas.drawRect(bounds, tint);
         }
 
@@ -341,59 +407,21 @@ final class Backdrop {
             });
             choose.setEnabled(guard.canEdit());
             Ui.add(card, choose, 8);
+            String previewId = photo.isEmpty() ? firstBlockerBackground() : photo;
+            if (previewId.isEmpty()) return;
             if (photo.isEmpty()) {
-                return;
+                Ui.add(card, Ui.label(activity, "Previewing a blocker background.", 14, Ui.MUTED, false), 6);
             }
             View preview = new View(activity);
             preview.setMinimumHeight(Ui.dp(activity, 142));
-            apply(preview);
+            draw(preview, previewId, prefs.getInt(BLUR, 0), prefs.getBoolean(BOKEH, false));
             Ui.add(card, preview, 6);
-            int strength = prefs.getInt(BLUR, 0);
-            boolean bokeh = prefs.getBoolean(BOKEH, false);
-            RadioGroup modes = new RadioGroup(activity);
-            modes.setOrientation(LinearLayout.HORIZONTAL);
-            RadioButton gaussianChoice = option(modes, "Gaussian", guard.canEdit());
-            RadioButton bokehChoice = option(modes, "Bokeh", guard.canEdit());
-            modes.check(bokeh ? bokehChoice.getId() : gaussianChoice.getId());
-            Ui.add(card, modes, 6);
-            TextView label = Ui.label(activity, "Blur · " + strength + "%", 15, Ui.MUTED, false);
-            Ui.add(card, label, 4);
-            SeekBar blur = new SeekBar(activity);
-            blur.setContentDescription("Background blur");
-            blur.setProgress(strength);
-            blur.setMinimumHeight(Ui.dp(activity, 48));
-            blur.setEnabled(guard.canEdit());
-            Ui.add(card, blur, 0);
-
-            Runnable commit = () -> {
-                if (guard.canEdit() && photo.equals(prefs.getString(PHOTO, ""))) {
-                    prefs.edit().putInt(BLUR, blur.getProgress()).putBoolean(BOKEH, bokehChoice.isChecked()).apply();
-                    changed.run();
-                }
-            };
-            modes.setOnCheckedChangeListener((group, checkedId) -> commit.run());
-            blur.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-                private boolean dragging;
-
-                @Override public void onStartTrackingTouch(SeekBar bar) {
-                    dragging = true;
-                }
-
-                @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                    if (fromUser && guard.canEdit()) {
-                        label.setText("Blur · " + progress + "%");
-                        draw(preview, photo, progress, bokehChoice.isChecked());
-                        if (!dragging) {
-                            commit.run();
-                        }
-                    }
-                }
-
-                @Override public void onStopTrackingTouch(SeekBar bar) {
-                    dragging = false;
-                    commit.run();
-                }
+            Button adjust = Ui.button(activity, "Adjust background", () -> {
+                if (guard.canEdit()) adjust(previewId, photo.isEmpty(), changed, guard);
             });
+            adjust.setEnabled(guard.canEdit());
+            Ui.add(card, adjust, 4);
+            if (photo.isEmpty()) return;
             Button remove = Ui.button(activity, "Remove background", () -> {
                 if (guard.canEdit()) {
                     prefs.edit().remove(PHOTO).apply();
@@ -403,6 +431,97 @@ final class Backdrop {
             });
             remove.setEnabled(guard.canEdit());
             Ui.add(card, remove, 4);
+        }
+
+        private String firstBlockerBackground() {
+            for (Limiter rule : Store.get(activity).limiters.values()) {
+                String photo = background(rule.image);
+                if (!photo.isEmpty()) return photo;
+            }
+            return "";
+        }
+
+        private void adjust(String photo, boolean custom, Runnable changed, Guard guard) {
+            SharedPreferences prefs = settings(activity);
+            LinearLayout content = Ui.column(activity);
+            // Keep the controls legible even if a pure white or black photo has no tint.
+            content.setBackgroundColor(Ui.CARD);
+            int gap = Ui.dp(activity, 16);
+            LinearLayout preview = Ui.column(activity);
+            preview.setMinimumHeight(Ui.dp(activity, 126));
+            preview.setGravity(Gravity.BOTTOM | Gravity.START);
+            preview.setPadding(gap, gap, gap, gap);
+            TextView sample = Ui.label(activity, "12 min left", 16, Ui.TEXT, true);
+            sample.setPadding(gap, gap / 2, gap, gap / 2);
+            preview.addView(sample);
+
+            LinearLayout form = Ui.column(activity);
+            form.setPadding(gap, 0, gap, gap);
+            ScrollView scroller = new ScrollView(activity);
+            scroller.addView(form);
+            // Pin the preview above the sliders unless the screen is too short.
+            boolean compact = activity.getResources().getConfiguration().screenHeightDp < 480;
+            Ui.add(compact ? form : content, preview, 0);
+            content.addView(scroller, new LinearLayout.LayoutParams(-1, -2, 1));
+            Ui.add(form, Ui.label(activity,
+                "Applies to app and blocker backgrounds. Set Dim overlay to 0% to remove the tint.",
+                14, Ui.MUTED, false), 10);
+
+            RadioGroup modes = new RadioGroup(activity);
+            modes.setOrientation(LinearLayout.HORIZONTAL);
+            RadioButton gaussian = option(modes, "Gaussian", true);
+            RadioButton bokeh = option(modes, "Bokeh", true);
+            modes.check(prefs.getBoolean(BOKEH, false) ? bokeh.getId() : gaussian.getId());
+            Adjustments initial = new Adjustments(prefs);
+
+            class Editor {
+                final SeekBar dim = Appearance.slider(form, "Dim overlay", 0, 100, initial.dim, "%", this::update);
+                final SeekBar brightness = Appearance.slider(form, "Brightness", -100, 100, initial.brightness, "%", this::update);
+                final SeekBar saturation = Appearance.slider(form, "Saturation", 0, 200, initial.saturation, "%", this::update);
+                final SeekBar contrast = Appearance.slider(form, "Contrast", 0, 200, initial.contrast, "%", this::update);
+                final SeekBar blur = Appearance.slider(form, "Blur", 0, 100, prefs.getInt(BLUR, 0), "%", this::update);
+
+                void update() {
+                    Adjustments values = new Adjustments(brightness.getProgress() - 100, contrast.getProgress(),
+                        saturation.getProgress(), dim.getProgress());
+                    draw(preview, photo, blur.getProgress(), bokeh.isChecked(), values);
+                    sample.setBackground(Ui.background(activity, cardTint(custom, values.dim), 14));
+                }
+
+                void reset() {
+                    dim.setProgress(DEFAULT_DIM);
+                    brightness.setProgress(100);
+                    saturation.setProgress(100);
+                    contrast.setProgress(100);
+                    blur.setProgress(0);
+                    modes.check(gaussian.getId());
+                    update();
+                }
+
+                void save() {
+                    if (!guard.canEdit()) {
+                        Toast.makeText(activity, "Changes are locked during this block.", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    prefs.edit().putInt("dim", dim.getProgress()).putInt("brightness", brightness.getProgress() - 100)
+                        .putInt("saturation", saturation.getProgress()).putInt("contrast", contrast.getProgress())
+                        .putInt(BLUR, blur.getProgress()).putBoolean(BOKEH, bokeh.isChecked()).apply();
+                    changed.run();
+                }
+            }
+            Editor editor = new Editor();
+            Ui.add(form, modes, 2);
+            modes.setOnCheckedChangeListener((group, checkedId) -> editor.update());
+            editor.update();
+            AlertDialog dialog = new AlertDialog.Builder(activity).setTitle("Adjust background").setView(content)
+                .setNeutralButton("Reset", null).setNegativeButton("Cancel", null)
+                .setPositiveButton("Save", (d, which) -> editor.save()).show();
+            Button reset = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
+            reset.setContentDescription("Reset background adjustments");
+            reset.setOnClickListener(v -> editor.reset());
+            dialog.setOnDismissListener(d -> {
+                if (preview.getBackground() instanceof Wallpaper) ((Wallpaper)preview.getBackground()).cancelled = true;
+            });
         }
 
         private RadioButton option(RadioGroup group, String name, boolean enabled) {
@@ -471,7 +590,10 @@ final class Backdrop {
         private void refresh() {
             preview.removeAllViews();
             if (!backdrop.isEmpty()) {
-                Ui.add(preview, image(picker.activity, backdrop), 6);
+                View background = new View(picker.activity);
+                background.setMinimumHeight(Ui.dp(picker.activity, 142));
+                applyPopup(background, backdrop + "|");
+                Ui.add(preview, background, 6);
                 Ui.add(preview, Ui.button(picker.activity, "Use app background", () -> {
                     discard(backdrop);
                     backdrop = "";

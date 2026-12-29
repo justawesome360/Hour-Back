@@ -43,6 +43,9 @@ final class LimitOptions {
     private final CheckBox intentional;
     private final CheckBox warn;
     private final EditText warnings;
+    private final CheckBox countdown;
+    private final EditText countdownStart;
+    private final EditText countdownEnd;
     private final CheckBox delayed;
     private final EditText delay;
 
@@ -94,6 +97,12 @@ final class LimitOptions {
         warnings = Forms.field(warningFields, "Seconds remaining, separated by commas",
             rule.warningSeconds.length == 0 ? "600, 300, 30" : formatWarnings(rule.warningSeconds), false);
         hint(warningFields, "600 seconds is 10 minutes. A warning appears when you cross each threshold.");
+
+        countdown = Forms.check(options, "Show a countdown before blocking", rule.countdownStart > 0);
+        LinearLayout countdownFields = group(countdown);
+        countdownStart = number(countdownFields, "Start at (seconds left)", rule.countdownStart, 30);
+        countdownEnd = number(countdownFields, "End at (seconds left)", rule.countdownEnd, 0);
+        hint(countdownFields, "A small timer appears over the selected app. End at 0 to count down to the block, or 5 to hide the timer after it shows 5. Your limit stays the same.");
 
         delayed = Forms.check(options, "Delay changes that relax this limiter", rule.delayMinutes > 0);
         LinearLayout changeFields = group(delayed);
@@ -228,9 +237,14 @@ final class LimitOptions {
         rule.warningSeconds = warn.isChecked() ? parseWarnings(warnings.getText().toString().trim()) : new int[0];
         boolean badWarnings = warn.isChecked() && rule.warningSeconds.length == 0;
         if (badWarnings) warnings.setError("Enter up to 20 values between 1 and 604800");
-        if (badWarnings || rule.dailyMinutes < 0 || rule.rolloverLimit < 0 || rule.maxLaunches < 0
+        int from = countdown.isChecked() ? Ui.number(countdownStart, 1, Limiter.MAX_COUNTDOWN) : 0;
+        int to = countdown.isChecked() ? Ui.number(countdownEnd, 0, Limiter.MAX_COUNTDOWN - 1) : 0;
+        boolean badCountdown = !rule.setCountdown(from, to) && countdown.isChecked();
+        if (badCountdown && from > 0 && to >= from) countdownEnd.setError("Enter fewer seconds than the start");
+        if (badWarnings || badCountdown || rule.dailyMinutes < 0 || rule.rolloverLimit < 0 || rule.maxLaunches < 0
                 || rule.penaltyMinutes < 0 || rule.breakMinutes < 0 || rule.delayMinutes < 0) {
             expand(true);
+            if (badCountdown) (from < 0 ? countdownStart : countdownEnd).requestFocus();
             Toast.makeText(context, "Check the advanced limit values.", Toast.LENGTH_SHORT).show();
             return false;
         }
@@ -274,6 +288,7 @@ final class LimitOptions {
             .put("penalty", rule.penaltyMinutes).put("break", rule.breakMinutes)
             .put("intentional", rule.intentional).put("delay", rule.delayMinutes)
             .put("warnings", formatWarnings(rule.warningSeconds))
+            .put("countdownStart", rule.countdownStart).put("countdownEnd", rule.countdownEnd)
             .put("dayStart", rule.dayStart).put("dayEnd", rule.dayEnd)
             .put("dailyUsed", rule.dailyUsed).put("carried", rule.carried)
             .put("strikes", rule.strikes).put("launchEnd", rule.launchEnd)
@@ -303,6 +318,7 @@ final class LimitOptions {
         rule.intentional = data.optBoolean("intentional");
         rule.delayMinutes = bounded(data, "delay", 10_080);
         rule.warningSeconds = parseWarnings(data.optString("warnings", ""));
+        rule.setCountdown(data.optInt("countdownStart"), data.optInt("countdownEnd"));
         rule.dayStart = data.optLong("dayStart");
         rule.dayEnd = data.optLong("dayEnd");
         rule.dailyUsed = Math.max(0, data.optLong("dailyUsed"));

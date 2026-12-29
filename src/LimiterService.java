@@ -22,8 +22,10 @@ public final class LimiterService extends AccessibilityService {
     private String beforeLock;
     private ScreenContext screens;
     private BlockPopup popup;
+    private final Countdown countdown = new Countdown(this);
     private long sampledAt;
     private long sentHomeAt;
+    private long openingRecentsUntil;
     private Limiter pendingBlock;
     private boolean registered;
     private boolean reminded;
@@ -47,6 +49,7 @@ public final class LimiterService extends AccessibilityService {
                 TimeWidget.update(LimiterService.this, false);
                 enforce(sample());
             } else {
+                countdown.close();
                 popup.close();
                 sampledAt = SystemClock.elapsedRealtime();
             }
@@ -60,8 +63,12 @@ public final class LimiterService extends AccessibilityService {
             if (Intent.ACTION_CLOSE_SYSTEM_DIALOGS.equals(action)) {
                 String reason = intent.getStringExtra("reason");
                 if ("recentapps".equals(reason)) {
+                    // Finishing the translucent host too early reveals Home briefly
+                    // and can steal focus back from Overview on slower launchers.
+                    if (popup.visible()) openingRecentsUntil = SystemClock.elapsedRealtime() + 3_000;
                     transition(Limiter.RECENTS);
                 } else if ("homekey".equals(reason)) {
+                    openingRecentsUntil = 0;
                     // Ignore only the Home broadcast we requested to exit a blocked app.
                     if (sentHomeAt != 0 && SystemClock.elapsedRealtime() - sentHomeAt < 3_000) {
                         sentHomeAt = 0;
@@ -84,6 +91,7 @@ public final class LimiterService extends AccessibilityService {
             }
             if (Intent.ACTION_SCREEN_OFF.equals(action)) {
                 sample();
+                countdown.close();
                 IntentPrompt.close();
                 pendingBlock = null;
                 beforeLock = foreground;
@@ -101,6 +109,7 @@ public final class LimiterService extends AccessibilityService {
 
     @Override
     protected void onServiceConnected() {
+        countdown.close();
         SettingsExtras.init(this);
         store = Store.get(this);
         store.refresh(System.currentTimeMillis());
@@ -165,10 +174,13 @@ public final class LimiterService extends AccessibilityService {
             handler.removeCallbacks(checkHome);
             homePending = ScreenContext.HOME.equals(next);
             if (homePending) {
-                handler.postDelayed(checkHome, 400);
+                handler.postDelayed(checkHome, Math.max(400L, openingRecentsUntil - SystemClock.elapsedRealtime()));
             } else {
                 pendingBlock = null;
-                popup.close();
+                boolean recents = Limiter.RECENTS.equals(next);
+                if (!recents) openingRecentsUntil = 0;
+                // The system hides the activity underneath Recents. onStop cleans it up.
+                if (!recents || !popup.hosted()) popup.close();
             }
         }
         enforce(activated);
@@ -176,6 +188,7 @@ public final class LimiterService extends AccessibilityService {
             long now = System.currentTimeMillis();
             for (Limiter rule : store.limiters.values()) {
                 if (rule.intentional && rule.accepts(next,now) && !store.bypass(rule,next,now)) {
+                    countdown.close();
                     IntentPrompt.show(this,next,rule,()->performGlobalAction(GLOBAL_ACTION_HOME));
                     break;
                 }
@@ -230,6 +243,7 @@ public final class LimiterService extends AccessibilityService {
     private void enforce(Limiter activated) {
         long now = System.currentTimeMillis();
         popup.update(now);
+        countdown.update(store, foreground, now);
         if (store.unlocked(now) || foreground == null) {
             return;
         }
@@ -267,6 +281,7 @@ public final class LimiterService extends AccessibilityService {
     }
 
     private void returnHome(Limiter rule) {
+        countdown.close();
         IntentPrompt.close();
         Stats.event(this,"blocked",foreground);
         if (performGlobalAction(GLOBAL_ACTION_HOME)) {
@@ -283,6 +298,20 @@ public final class LimiterService extends AccessibilityService {
         }
         if (!popup.visible()) {
             popup.show(rule, false);
+        }
+    }
+
+    boolean keepHomeBlocked() {
+        return interactive() && ScreenContext.HOME.equals(foreground)
+            && blocking(System.currentTimeMillis()) != null;
+    }
+
+    boolean lockScreen() {
+        if (Build.VERSION.SDK_INT < 28) return false;
+        try {
+            return performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN);
+        } catch (SecurityException denied) {
+            return false;
         }
     }
 
@@ -314,11 +343,12 @@ public final class LimiterService extends AccessibilityService {
         startActivity(intent);
     }
 
-    @Override public void onInterrupt() {}
+    @Override public void onInterrupt() { countdown.close(); }
 
     @Override
     public void onDestroy() {
         connected = false;
+        countdown.close();
         IntentPrompt.close();
         handler.removeCallbacksAndMessages(null);
         if (popup != null) {

@@ -34,11 +34,10 @@ final class IntentPrompt {
             return;
         }
         Context theme = new ContextThemeWrapper(service, Ui.theme());
-        Dialog dialog = new Dialog(theme, android.R.style.Theme_Material_Dialog_NoActionBar);
+        Dialog dialog = OverlayWindows.dialog(theme, true);
         Window window = dialog.getWindow();
-        window.setType(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY);
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        ScrollView scroll = new ScrollView(theme);
+        ScrollView scroll = OverlayWindows.panel(theme);
         LinearLayout form = Ui.card(theme);
         scroll.addView(form);
         Backdrop.apply(scroll);
@@ -75,12 +74,12 @@ final class IntentPrompt {
             }
         });
         dialog.setContentView(scroll);
-        int width = Math.min(Ui.dp(theme, 400), theme.getResources().getDisplayMetrics().widthPixels - Ui.dp(theme, 32));
+        int width = Math.min(Ui.dp(theme, 400), OverlayWindows.width(theme));
         window.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT);
         try {
             dialog.show();
             active = dialog;
-        } catch (WindowManager.BadTokenException | WindowManager.InvalidDisplayException error) {
+        } catch (WindowManager.BadTokenException | WindowManager.InvalidDisplayException | SecurityException error) {
             Toast.makeText(service, "Could not show the opening prompt.", Toast.LENGTH_SHORT).show();
             sendHome.run();
         }
