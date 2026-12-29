@@ -7,6 +7,8 @@ import java.util.Set;
 final class Limiter {
     static final long MINUTE = 60_000L;
     static final int MAX_COUNTDOWN = 7 * 24 * 60 * 60;
+    static final int DEFAULT_RELOCK_SECONDS = 5;
+    static final int MAX_RELOCK_SECONDS = 3600;
     String id;
     String title;
     Set<String> packages = new LinkedHashSet<>();
@@ -50,6 +52,9 @@ final class Limiter {
     int[] warningSeconds = new int[0];
     int countdownStart;
     int countdownEnd;
+    boolean autoLock;
+    int relockSeconds = DEFAULT_RELOCK_SECONDS;
+    boolean resumeRelock;
     boolean intentional;
 
     long dayStart;
@@ -357,6 +362,8 @@ final class Limiter {
         return allowanceMinutes > old.allowanceMinutes || blockMinutes < old.blockMinutes
             || !packages.containsAll(old.packages) || (!countRecents && old.countRecents)
             || (!blockHome && old.blockHome) || (allowRewards && !old.allowRewards)
+            || (old.autoLock && (!autoLock || relockSeconds > old.relockSeconds
+                || (old.resumeRelock && !resumeRelock)))
             || (lockMode != old.lockMode && (lockMode == LOCK_NONE || old.lockMode == LOCK_ALL))
             || (old.dailyMinutes > 0 && (dailyMinutes == 0 || dailyMinutes > old.dailyMinutes))
             || rolloverLimit > old.rolloverLimit || resetMinute != old.resetMinute

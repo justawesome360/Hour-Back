@@ -44,10 +44,13 @@ final class SettingsExtras {
         change(data, "Import settings", () -> Backups.choose(activity, false));
         change(data, "Restore local backup", () -> Backups.list(activity));
 
-        LinearLayout about = section(parent, "Hour Back 2.1.0");
+        LinearLayout about = section(parent, "Hour Back 2.2.0");
         Ui.add(about, Ui.button(activity, "Permission diagnostics", () -> diagnostics(activity)), 4);
         Ui.add(about, Ui.button(activity, "What’s new", () -> {
-            String notes = "2.1.0\nLock the screen from a blocker on Android 9 or newer. Leave room for edge gestures, " +
+            String notes = "2.2.0\nChoose which limiters lock your screen when a block starts. " +
+                "After unlocking, the popup gives you five seconds by default. Change the delay or choose " +
+                "to resume the countdown when you return under Advanced limits and schedules.\n\n" +
+                "2.1.0\nLock the screen from a blocker on Android 9 or newer. Leave room for edge gestures, " +
                 "choose a countdown independently of warnings, and adjust brightness, contrast, saturation and dimming.\n\n" +
                 "2.0.0\nCustom themes, blocker previews, more flexible limits, alarms and earned time. " +
                 "Export your settings or restore an automatic backup.\n\n" +

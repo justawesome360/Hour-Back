@@ -49,6 +49,11 @@ final class BlockPopup {
     private volatile Dialog dialog;
     private Limiter limiter;
     private TextView time;
+    private TextView timer;
+    private Button openExit;
+    private Button emergencyExit;
+    private boolean lockFailed;
+    private final Runnable tick = this::updateTimer;
     private Button edit;
     private Button pause;
     private Button disable;
@@ -76,6 +81,9 @@ final class BlockPopup {
     }
 
     void close() {
+        pauseTimer();
+        timer = null;
+        openExit = emergencyExit = null;
         handler.removeCallbacks(fallback);
         if (waiting == this) waiting = null;
         if (dialog != null) {
@@ -97,7 +105,7 @@ final class BlockPopup {
         if (!visible()) {
             return;
         }
-        if (store.limiters.get(limiter.id) != limiter || store.unlocked(now) || !limiter.blocked(now)) {
+        if (store.limiters.get(limiter.id) != limiter || store.bypass(limiter, null, now) || !limiter.blocked(now)) {
             close();
             return;
         }
@@ -107,6 +115,7 @@ final class BlockPopup {
         edit.setEnabled(editable);
         pause.setEnabled(editable);
         disable.setEnabled(editable);
+        if (timer != null) updateTimer();
     }
 
     void show(Limiter rule, boolean settings) {
@@ -145,6 +154,7 @@ final class BlockPopup {
         owner.handler.removeCallbacks(owner.fallback);
         waiting = null;
         if (owner.dialog != null) {
+            owner.pauseTimer();
             owner.dialog.dismiss();
             owner.dialog = null;
         }
@@ -184,6 +194,7 @@ final class BlockPopup {
         time = Ui.label(themed, preview ? "Preview · " + rule.blockMinutes + " min block" : "", 15, Ui.MINT, true);
         Ui.add(card, time, 0);
         Ui.add(card, Ui.label(themed, rule.title, 22, Ui.TEXT, true), 4);
+        boolean timed = !preview && !settings && rule.autoLock && Build.VERSION.SDK_INT >= 28;
         String message = settings ? store.warning : Backdrop.randomMessage(rule.message);
         if (!message.isEmpty()) {
             Ui.add(card, Ui.label(themed, message, 16, Ui.TEXT, false), 8);
@@ -200,10 +211,10 @@ final class BlockPopup {
                     break;
                 case "lock":
                     Button lock = control(card, "Lock screen", () -> {
-                        if (service.lockScreen()) {
-                            close();
-                        } else {
+                        if (timed ? !service.automaticLock(rule) : !service.lockScreen()) {
                             Toast.makeText(host, "Android couldn’t lock the screen.", Toast.LENGTH_SHORT).show();
+                        } else if (!timed) {
+                            close();
                         }
                     });
                     if (Build.VERSION.SDK_INT < 28) {
@@ -230,7 +241,7 @@ final class BlockPopup {
                     pause = control(card, "Temporary pause", () -> open("pause"));
                     break;
                 case "app":
-                    control(card, "Open Hour Back", () -> open("view"));
+                    if (!timed) control(card, "Open Hour Back", () -> open("view"));
                     break;
                 case "rewards":
                     if (Rewards.enabled(host)) {
@@ -238,25 +249,41 @@ final class BlockPopup {
                     }
                     break;
                 case "emergency":
-                    Button unlock = control(card, "Emergency unlock", () -> {
-                        close();
-                        service.leavingPopup();
-                        Emergency.request(service);
-                    });
-                    if (!preview) {
-                        unlock.setTextColor(Ui.AMBER);
+                    if (!timed) {
+                        Button unlock = control(card, "Emergency unlock", this::emergency);
+                        if (!preview) unlock.setTextColor(Ui.AMBER);
                     }
                     break;
             }
         }
 
-        next.setContentView(scroll);
+        if (timed) {
+            lockFailed = false;
+            next.setContentView(OverlayWindows.withHeader(themed, timerHeader(rule), scroll));
+            next.setOnShowListener(ignored -> {
+                if (dialog != next) return;
+                View decor = window.getDecorView();
+                decor.getViewTreeObserver().addOnWindowFocusChangeListener(focused -> {
+                    if (dialog != next) return;
+                    if (focused) updateTimer();
+                    else pauseTimer();
+                });
+                updateTimer();
+            });
+        } else {
+            next.setContentView(scroll);
+        }
         next.setCanceledOnTouchOutside(true);
         next.setOnCancelListener(ignored -> {
             if (next == dialog) {
+                pauseTimer();
                 if (!preview && activity != null && !activity.isFinishing() && service.keepHomeBlocked()) {
-                    next.show();
-                    return;
+                    try {
+                        next.show();
+                        return;
+                    } catch (WindowManager.BadTokenException | WindowManager.InvalidDisplayException | SecurityException ignoredWindow) {
+                        // The launcher changed displays or the host was detached.
+                    }
                 }
                 close();
                 if (!preview) {
@@ -277,6 +304,67 @@ final class BlockPopup {
             close();
             Toast.makeText(host, preview ? "Preview unavailable" : "Time limit active · " + rule.title, Toast.LENGTH_SHORT).show();
         }
+    }
+
+    // Keep both exits available even when the message or app grid is very long.
+    private LinearLayout timerHeader(Limiter rule) {
+        LinearLayout header = Ui.column(themed);
+        header.setBackground(Ui.background(themed, Ui.CARD, 18));
+        int inset = Ui.dp(themed, 8);
+        header.setPadding(inset, inset, inset, inset / 2);
+        timer = Ui.label(themed, "", 17, Ui.MINT, true);
+        timer.setGravity(Gravity.CENTER);
+        showSeconds(rule.relockSeconds);
+        Ui.add(header, timer, 0);
+        LinearLayout exits = new LinearLayout(themed);
+        openExit = Ui.button(themed, "Open Hour Back", () -> open("view"));
+        emergencyExit = Ui.button(themed, "Emergency unlock", this::emergency);
+        emergencyExit.setTextColor(Ui.AMBER);
+        exits.addView(openExit, new LinearLayout.LayoutParams(0, -2, 1));
+        exits.addView(emergencyExit, new LinearLayout.LayoutParams(0, -2, 1));
+        Ui.add(header, exits, 2);
+        return header;
+    }
+
+    private void showSeconds(long seconds) {
+        String label = "Screen locks in " + seconds + (seconds == 1 ? " second" : " seconds");
+        if (!label.contentEquals(timer.getText())) timer.setText(label);
+    }
+
+    void pauseTimer() {
+        handler.removeCallbacks(tick);
+        if (timer != null) service.screenLock.pause(limiter, SystemClock.elapsedRealtime());
+    }
+
+    private void updateTimer() {
+        handler.removeCallbacks(tick);
+        if (timer == null || lockFailed) return;
+        // visible() also includes pending windows and hidden Recents hosts.
+        if (dialog == null || !dialog.isShowing() || !timer.isShown() || !timer.hasWindowFocus()
+                || !service.canRelock(limiter)) {
+            pauseTimer();
+            return;
+        }
+        long left = service.screenLock.remaining(limiter, SystemClock.elapsedRealtime());
+        if (left < 0) return;
+        if (left > 0) {
+            showSeconds((left + 999) / 1000);
+            handler.postDelayed(tick, (left - 1) % 1000 + 1);
+        } else if (openExit.isPressed() || emergencyExit.isPressed()) {
+            // A tap that began before zero must get a chance to finish.
+            handler.postDelayed(tick, 100);
+        } else if (!service.automaticLock(limiter)) {
+            lockFailed = true;
+            service.screenLock.reset(limiter);
+            timer.setText("Android couldn’t lock the screen.");
+        }
+    }
+
+    private void emergency() {
+        if (preview || !visible()) return;
+        close();
+        service.leavingPopup();
+        Emergency.request(service);
     }
 
     private Button control(LinearLayout parent, String text, Runnable action) {

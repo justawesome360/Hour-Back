@@ -7,10 +7,12 @@ import android.os.Build;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.view.MotionEvent;
+import android.view.View.MeasureSpec;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.WindowMetrics;
+import android.widget.LinearLayout;
 import android.widget.ScrollView;
 
 // Bound the window itself. Transparent padding inside an overlay can still take touches.
@@ -59,27 +61,43 @@ final class OverlayWindows {
         return Math.max(1, Math.min(requested, screen - 2 * Math.min(screen / 4, edge)));
     }
 
+    private static int limitHeight(Context context, int h) {
+        DisplayMetrics metrics = context.getResources().getDisplayMetrics();
+        int gap = Ui.dp(context, 48);
+        int height = metrics.heightPixels;
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowMetrics m = context.getSystemService(WindowManager.class).getCurrentWindowMetrics();
+            Insets insets = m.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars()
+                | WindowInsets.Type.systemGestures() | WindowInsets.Type.displayCutout());
+            gap = Math.max(gap, Math.max(insets.top, insets.bottom) + Ui.dp(context, 8));
+            height = m.getBounds().height();
+        }
+        int limit = height - 2 * Math.min(height / 4, gap);
+        if (MeasureSpec.getMode(h) == MeasureSpec.UNSPECIFIED
+                || MeasureSpec.getSize(h) > limit) {
+            return MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST);
+        }
+        return h;
+    }
+
     static ScrollView panel(Context context) {
         return new ScrollView(context) {
             @Override protected void onMeasure(int w, int h) {
-                // Keep the menu scrollable even on short displays or with large fonts.
-                DisplayMetrics metrics = getResources().getDisplayMetrics();
-                int gap = Ui.dp(getContext(), 48);
-                int height = metrics.heightPixels;
-                if (Build.VERSION.SDK_INT >= 30) {
-                    WindowMetrics m = getContext().getSystemService(WindowManager.class).getCurrentWindowMetrics();
-                    Insets insets = m.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars()
-                        | WindowInsets.Type.systemGestures() | WindowInsets.Type.displayCutout());
-                    gap = Math.max(gap, Math.max(insets.top, insets.bottom) + Ui.dp(getContext(), 8));
-                    height = m.getBounds().height();
-                }
-                int limit = height - 2 * Math.min(height / 4, gap);
-                if (MeasureSpec.getMode(h) == MeasureSpec.UNSPECIFIED || MeasureSpec.getSize(h) > limit) {
-                    h = MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST);
-                }
-                super.onMeasure(w, h);
+                super.onMeasure(w, limitHeight(getContext(), h));
             }
         };
+    }
+
+    static LinearLayout withHeader(Context context, LinearLayout header, ScrollView menu) {
+        LinearLayout layout = new LinearLayout(context) {
+            @Override protected void onMeasure(int w, int h) {
+                super.onMeasure(w, limitHeight(getContext(), h));
+            }
+        };
+        layout.setOrientation(LinearLayout.VERTICAL);
+        Ui.add(layout, header, 0);
+        Ui.add(layout, menu, 4);
+        return layout;
     }
 
     static void fit(Window window, Context context) {

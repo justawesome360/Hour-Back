@@ -3,6 +3,7 @@ package com.justawesome360.comingsoon;
 import android.app.AlertDialog;
 import android.app.TimePickerDialog;
 import android.content.Context;
+import android.os.Build;
 import android.text.TextUtils;
 import android.text.format.DateFormat;
 import android.view.View;
@@ -46,6 +47,9 @@ final class LimitOptions {
     private final CheckBox countdown;
     private final EditText countdownStart;
     private final EditText countdownEnd;
+    private final CheckBox autoLock;
+    private final EditText relockSeconds;
+    private final Spinner relockMode;
     private final CheckBox delayed;
     private final EditText delay;
 
@@ -103,6 +107,17 @@ final class LimitOptions {
         countdownStart = number(countdownFields, "Start at (seconds left)", rule.countdownStart, 30);
         countdownEnd = number(countdownFields, "End at (seconds left)", rule.countdownEnd, 0);
         hint(countdownFields, "A small timer appears over the selected app. End at 0 to count down to the block, or 5 to hide the timer after it shows 5. Your limit stays the same.");
+
+        boolean canLock = Build.VERSION.SDK_INT >= 28;
+        autoLock = Forms.check(options, "Lock screen when this block starts", canLock && rule.autoLock);
+        autoLock.setEnabled(canLock);
+        if (!canLock) hint(options, "Screen locking requires Android 9 or newer.");
+        LinearLayout lockFields = group(autoLock);
+        hint(lockFields, "The first lock is immediate. After you unlock, the timer runs only while the blocker popup is open. Opening another app, Hour Back or Emergency unlock stops it.");
+        relockSeconds = number(lockFields, "Seconds before locking again (1–3600)",
+            rule.relockSeconds, Limiter.DEFAULT_RELOCK_SECONDS);
+        relockMode = Forms.spinner(lockFields, "When the popup returns",
+            new String[]{"Restart the countdown", "Resume the countdown"}, rule.resumeRelock ? 1 : 0);
 
         delayed = Forms.check(options, "Delay changes that relax this limiter", rule.delayMinutes > 0);
         LinearLayout changeFields = group(delayed);
@@ -241,10 +256,16 @@ final class LimitOptions {
         int to = countdown.isChecked() ? Ui.number(countdownEnd, 0, Limiter.MAX_COUNTDOWN - 1) : 0;
         boolean badCountdown = !rule.setCountdown(from, to) && countdown.isChecked();
         if (badCountdown && from > 0 && to >= from) countdownEnd.setError("Enter fewer seconds than the start");
+        if (Build.VERSION.SDK_INT >= 28) rule.autoLock = autoLock.isChecked();
+        if (rule.autoLock) {
+            rule.relockSeconds = Ui.number(relockSeconds, 1, Limiter.MAX_RELOCK_SECONDS);
+            rule.resumeRelock = relockMode.getSelectedItemPosition() == 1;
+        }
         if (badWarnings || badCountdown || rule.dailyMinutes < 0 || rule.rolloverLimit < 0 || rule.maxLaunches < 0
-                || rule.penaltyMinutes < 0 || rule.breakMinutes < 0 || rule.delayMinutes < 0) {
+                || rule.penaltyMinutes < 0 || rule.breakMinutes < 0 || rule.delayMinutes < 0 || rule.relockSeconds < 1) {
             expand(true);
             if (badCountdown) (from < 0 ? countdownStart : countdownEnd).requestFocus();
+            else if (rule.relockSeconds < 1) relockSeconds.requestFocus();
             Toast.makeText(context, "Check the advanced limit values.", Toast.LENGTH_SHORT).show();
             return false;
         }
@@ -272,6 +293,10 @@ final class LimitOptions {
         if (rule.breakUntil > now) {
             details.add("Stay away for " + Ui.duration(rule.breakUntil - now));
         }
+        if (rule.autoLock && Build.VERSION.SDK_INT >= 28) {
+            details.add("Auto-lock · " + rule.relockSeconds + "s to lock again · "
+                + (rule.resumeRelock ? "Resume" : "Restart"));
+        }
         if (rule.changeAt > 0) {
             String when = rule.changeAt > now ? " in " + Ui.duration(rule.changeAt - now) : " after the lock ends";
             details.add("Pending " + rule.change + when);
@@ -289,6 +314,8 @@ final class LimitOptions {
             .put("intentional", rule.intentional).put("delay", rule.delayMinutes)
             .put("warnings", formatWarnings(rule.warningSeconds))
             .put("countdownStart", rule.countdownStart).put("countdownEnd", rule.countdownEnd)
+            .put("autoLock", rule.autoLock).put("relockSeconds", rule.relockSeconds)
+            .put("resumeRelock", rule.resumeRelock)
             .put("dayStart", rule.dayStart).put("dayEnd", rule.dayEnd)
             .put("dailyUsed", rule.dailyUsed).put("carried", rule.carried)
             .put("strikes", rule.strikes).put("launchEnd", rule.launchEnd)
@@ -319,6 +346,14 @@ final class LimitOptions {
         rule.delayMinutes = bounded(data, "delay", 10_080);
         rule.warningSeconds = parseWarnings(data.optString("warnings", ""));
         rule.setCountdown(data.optInt("countdownStart"), data.optInt("countdownEnd"));
+        // Never opt into automatic screen locking through JSON type coercion.
+        Object value = data.opt("relockSeconds");
+        long seconds = (value instanceof Integer || value instanceof Long) ? ((Number) value).longValue() : 0;
+        if (seconds >= 1 && seconds <= Limiter.MAX_RELOCK_SECONDS && data.opt("resumeRelock") instanceof Boolean) {
+            rule.autoLock = Boolean.TRUE.equals(data.opt("autoLock"));
+            rule.relockSeconds = (int) seconds;
+            rule.resumeRelock = data.optBoolean("resumeRelock");
+        }
         rule.dayStart = data.optLong("dayStart");
         rule.dayEnd = data.optLong("dayEnd");
         rule.dailyUsed = Math.max(0, data.optLong("dailyUsed"));

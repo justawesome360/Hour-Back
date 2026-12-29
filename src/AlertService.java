@@ -97,6 +97,10 @@ public final class AlertService extends Service {
         return instance != null && instance.shownSignal == id;
     }
 
+    static boolean popupVisible() {
+        return instance != null && instance.overlay != null;
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();

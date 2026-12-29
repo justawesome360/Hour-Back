@@ -51,11 +51,21 @@ To download the latest version, do NOT download the source code. Unless you wann
 
 # Other:
 
-### Getting started with 2.1.0
+### Getting started with 2.2.0
 
 Open the signed APK linked at the top of the [latest release](https://github.com/justawesome360/Hour-Back/releases/latest). Tap **Update** on an existing installation. Your old limiters, alarms and reminders carry over. No account or Internet permission is required. The update button opens GitHub in your browser.
 
-### New in 2.1.0
+### Automatic screen locking in 2.2.0
+
+Edit a limiter, expand **Advanced limits and schedules** and turn on **Lock screen when this block starts**. Each limiter starts with this option off. It uses the existing app limiter Accessibility service on Android 9 or newer.
+
+When the block starts while you’re using a selected app, the phone locks immediately. This works on blocked Home and when counted time runs out in Recents too. If the block starts while you’re elsewhere, you can keep using that app.
+
+After unlocking, you get **5 seconds** by default before the screen locks again. Set any delay from 1 to 3,600 seconds. The timer runs only while the blocker popup has focus. **Open Hour Back** and **Emergency unlock** stay at the top even when you scroll. Tapping either stops the countdown immediately, so you can take your time entering the emergency challenge.
+
+If you leave for another app, **Restart the countdown** gives you the full delay when the popup returns. **Resume the countdown** picks up from the last second shown. Each automatic screen lock resets the delay. Previews and Settings warnings never lock the screen.
+
+### Popup and background controls
 
 - Tap **Lock screen** on a live blocker popup to put the display to sleep and lock the phone. Android 9 or later is required. The phone stays powered on. You can move the button in **Settings → Appearance → Arrange popup buttons**.
 - The blocker menu leaves the edges free for Android navigation and sits below notifications and Quick Settings on the standard Android window path. If you use Edge Gestures, try increasing **Settings → Appearance → Theme, colors and sizing → Space for edge gestures**. It defaults to 28 dp on each side. Some phones restrict which floating windows can appear together.
@@ -92,15 +102,15 @@ Automatic local backups keep up to three changed settings snapshots. Export a ZI
 
 ### Building from source
 
-Use a JDK, Android SDK Platform 35, Build Tools 35.0.0 and zip. Set `ANDROID_HOME`, `APK_KEYSTORE` and `APK_KEY_ALIAS` and run `./build.sh`. The signed APK goes to `build/hour-back-2.1.0.apk`. Keep the signing key private and use the same one for future releases. Minimum Android version is 6.0 (API 23). Quick Settings tiles require Android 7 or later.
+Use a JDK, Android SDK Platform 35, Build Tools 35.0.0 and zip. Set `ANDROID_HOME`, `APK_KEYSTORE` and `APK_KEY_ALIAS` and run `./build.sh`. The signed APK goes to `build/hour-back-2.2.0.apk`. Keep the signing key private and use the same one for future releases. Minimum Android version is 6.0 (API 23). Quick Settings tiles require Android 7 or later.
 
 Run the core checks in Bash with a JDK and Android SDK.
 
 ```bash
 mkdir -p build/test
 platform="$ANDROID_HOME/platforms/android-35/android.jar"
-javac -cp "$platform" -d build/test src/{Limiter,FocusPolicy,Signal,AlertSchedule}.java tests/{FocusPolicyTest,LimiterTest,AlertScheduleTest}.java
-for test in FocusPolicyTest LimiterTest AlertScheduleTest
+javac -cp "$platform" -d build/test src/{Limiter,FocusPolicy,Signal,AlertSchedule,ScreenLock}.java tests/{FocusPolicyTest,LimiterTest,AlertScheduleTest,ScreenLockTest}.java
+for test in FocusPolicyTest LimiterTest AlertScheduleTest ScreenLockTest
 do
     java -ea -cp "build/test:$platform" com.justawesome360.comingsoon.$test
 done
