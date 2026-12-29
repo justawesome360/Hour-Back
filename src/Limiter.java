@@ -9,6 +9,8 @@ final class Limiter {
     static final int MAX_COUNTDOWN = 7 * 24 * 60 * 60;
     static final int DEFAULT_RELOCK_SECONDS = 5;
     static final int MAX_RELOCK_SECONDS = 3600;
+    static final int END_OFF = 0, END_CHIME = 1, END_ALARM = 2, END_REPEAT = 3;
+    static final int DEFAULT_END_SECONDS = 5, MAX_END_SECONDS = 60;
     String id;
     String title;
     Set<String> packages = new LinkedHashSet<>();
@@ -34,6 +36,9 @@ final class Limiter {
     long usedMillis;
     long blockUntil;
     long pauseUntil;
+    int endMode = END_OFF;
+    int endSeconds = DEFAULT_END_SECONDS;
+    final BlockNotice notice = new BlockNotice();
 
     String folder = "";
     boolean allowRewards;
@@ -70,6 +75,7 @@ final class Limiter {
     String changeDetails = "";
 
     private long scheduledUntil;
+    private long nextSchedule;
     private long scheduleMinute = Long.MIN_VALUE;
     private long dailyUntil;
     private long launchUntil;
@@ -156,6 +162,25 @@ final class Limiter {
         return until > now ? until : 0;
     }
 
+    // Wake at the next scheduled start if the entire interval might pass
+    // while the screen is off. Ordinary usage timers need no such wakeup.
+    private long nextStart(long now) {
+        Calendar start = at(now, startMinute, 0);
+        for (int i = 0; i <= 7; i++, start.add(Calendar.DATE, 1)) {
+            int bit = 1 << (start.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY);
+            if ((weekdays & bit) != 0 && start.getTimeInMillis() > now) return start.getTimeInMillis();
+        }
+        return 0;
+    }
+
+    long nextSchedule() { return nextSchedule; }
+
+    boolean scheduleBridges(long previousEnd) {
+        return scheduledUntil > 0 && scheduleEnd(previousEnd) == scheduledUntil;
+    }
+
+    void invalidateSchedule() { scheduleMinute = Long.MIN_VALUE; }
+
     private void resetDay(long now) {
         long oldEnd = dayEnd;
         int offset = at(now, resetMinute, 0).getTimeInMillis() > now ? -1 : 0;
@@ -180,8 +205,9 @@ final class Limiter {
         if (weekdays != 0 && scheduleMinute != now / MINUTE) {
             scheduleMinute = now / MINUTE;
             scheduledUntil = scheduleEnd(now);
+            nextSchedule = enabled && endMode != END_OFF && scheduledUntil <= pauseUntil ? nextStart(now) : 0;
         } else if (weekdays == 0) {
-            scheduledUntil = 0;
+            scheduledUntil = nextSchedule = 0;
         }
         if ((dailyMinutes > 0 || penaltyMinutes > 0 || (maxLaunches > 0 && !hourly))
                 && (dayEnd <= now || dayStart > now)) {
@@ -292,6 +318,7 @@ final class Limiter {
             breakUntil += nextPause - heldUntil;
         }
         pauseUntil = nextPause;
+        invalidateSchedule();
         return true;
     }
 
@@ -305,6 +332,8 @@ final class Limiter {
     }
 
     void clearUsage() {
+        notice.clear();
+        invalidateSchedule();
         usedMillis = 0;
         blockUntil = 0;
         pauseUntil = 0;
@@ -315,6 +344,11 @@ final class Limiter {
 
     // An edit cannot reset usage just by changing a label, package or display option.
     void inheritProgress(Limiter previous, long now) {
+        if (endMode == previous.endMode && endSeconds == previous.endSeconds) {
+            notice.copyFrom(previous.notice);
+        } else {
+            notice.clear();
+        }
         usedMillis = previous.usedMillis;
         blockUntil = previous.blockUntil;
         focusUntil = previous.focusUntil;

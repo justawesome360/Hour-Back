@@ -49,9 +49,12 @@ final class SettingsExtras {
     }
 
     static void about(MainActivity activity, LinearLayout parent) {
-        LinearLayout about = section(parent, "Hour Back 2.5.0");
+        LinearLayout about = section(parent, "Hour Back 2.6.0");
         Ui.add(about, Ui.button(activity, "What’s new", () -> {
-            String notes = "2.5.0\nExpand Advanced features in each tab or editor for more controls. " +
+            String notes = "2.6.0\nTap Notify when this timer is complete on a blocker for a one-time chime. " +
+                "Edit a limiter to set a single chime, timed alarm with vibration or a chime every second. " +
+                "Test the sound before saving.\n\n" +
+                "2.5.0\nExpand Advanced features in each tab or editor for more controls. " +
                 "In Stats, you can now opt in to failed unlock times with Android device administrator access. " +
                 "This is off by default.\n\n" +
                 "2.4.0\nOpen Stats and choose what gets logged. Review individual app sessions, " +

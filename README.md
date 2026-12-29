@@ -51,9 +51,27 @@ To download the latest version, do NOT download the source code. Unless you wann
 
 # Other:
 
-### Getting started with 2.5.0
+### Getting started with 2.6.0
 
 Open the signed APK linked at the top of the [latest release](https://github.com/justawesome360/Hour-Back/releases/latest). Tap **Update** on an existing installation. Your old limiters, alarms and reminders carry over. No account or Internet permission is required. The update button opens GitHub in your browser.
+
+### When a block ends
+
+**Just this once** — Tap **Notify when this timer is complete** on a live blocker popup. You’ll hear one notification chime when the timer ends, even if you dismiss the popup. Tap the button again to cancel. You can change this choice during a strict block without unlocking the limiter.
+
+**Every time** — Add or edit a limiter and check **Notify when this block is done**. This starts off for every limiter, including existing ones. Pick a sound, try **Test sound** and save.
+
+| Sound | What happens |
+| --- | --- |
+| Single chime | Your phone’s notification sound plays once, for up to five seconds. |
+| Alarm and vibration | The alarm tone loops while the phone buzzes in short pulses. |
+| Chime every second | A fresh chime starts each second. Longer chimes are cut short to avoid overlap. |
+
+Both timed options run for **1–60 seconds** and default to **5 seconds**. They stop automatically. You can also tap **Stop** in the playback notification. To skip a saved alert for just one block, use **Cancel for this block** on the popup.
+
+The alert follows the limiter’s actual end time, including extensions and overlapping rules within that limiter. Disabling or deleting the limiter cancels its pending alert. Saved sounds travel with settings backups. One-time popup choices stay with the active timer.
+
+For best timing while your phone sleeps, allow **Alarms & reminders** in Android. If Android restricts background playback, you may receive a regular notification instead. Notification permission makes playback controls visible. Volume, Do Not Disturb and battery settings can affect alerts. A ringing reminder or alarm takes priority.
 
 ### Advanced features
 
@@ -151,7 +169,7 @@ Automatic local backups keep up to three changed settings snapshots. Export a ZI
 
 ### Building from source
 
-Use a JDK, Android SDK Platform 35, Build Tools 35.0.0 and zip. Set `ANDROID_HOME`, `APK_KEYSTORE` and `APK_KEY_ALIAS` and run `./build.sh`. The signed APK goes to `build/hour-back-2.5.0.apk`. Keep the signing key private and use the same one for future releases. Minimum Android version is 6.0 (API 23). Quick Settings tiles require Android 7 or later.
+Use a JDK, Android SDK Platform 35, Build Tools 35.0.0 and zip. Set `ANDROID_HOME`, `APK_KEYSTORE` and `APK_KEY_ALIAS` and run `./build.sh`. The signed APK goes to `build/hour-back-2.6.0.apk`. Keep the signing key private and use the same one for future releases. Minimum Android version is 6.0 (API 23). Quick Settings tiles require Android 7 or later.
 
 Run the core checks in Bash with a JDK and Android SDK.
 

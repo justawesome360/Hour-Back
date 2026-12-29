@@ -79,9 +79,7 @@ final class Store {
     void refresh(long now) {
         Profiles.sync(context, false);
         LimitOptions.applyDue(this, now);
-        boolean changed = false;
-        for (Limiter r : limiters.values()) changed |= r.refresh(now);
-        if (changed) saveLimiters();
+        updateLimiters(now, null);
     }
 
     boolean unlocked(long now) {
@@ -142,6 +140,7 @@ final class Store {
                 continue;
             }
             Limiter limiter = importLimiter(item);
+            limiter.notice.restore(item);
             limiters.put(limiter.id, limiter);
         }
     }
@@ -217,10 +216,25 @@ final class Store {
     }
 
     void saveLimiters(SharedPreferences.Editor edit) {
+        updateLimiters(System.currentTimeMillis(), edit);
+    }
+
+    private void updateLimiters(long now, SharedPreferences.Editor edit) {
+        boolean changed = false;
+        for (Limiter rule : limiters.values()) changed |= rule.refresh(now);
+        changed |= BlockEnds.sync(this, now);
+        if (edit == null) {
+            if (!changed) return;
+            edit = preferences.edit();
+        }
         JSONArray data = new JSONArray();
         try {
             for (Limiter limiter : limiters.values()) {
-                data.put(exportLimiter(limiter));
+                JSONObject item = exportLimiter(limiter);
+                // One-off choices belong to this live timer only. Copies,
+                // settings backups, queued edits and Trash use exportLimiter.
+                limiter.notice.write(item);
+                data.put(item);
             }
         } catch (JSONException error) {
             throw new IllegalStateException(error);

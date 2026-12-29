@@ -56,6 +56,7 @@ public final class MainActivity extends Activity {
     private int openedSignalId = -1;
     private final ArrayList<Runnable> meters = new ArrayList<>();
     private final Button[] navigation = new Button[5];
+    private BlockEndOptions endEditor;
     private boolean[] expanded = new boolean[navigation.length];
 
     Advanced advanced(LinearLayout parent, String summary) {
@@ -248,6 +249,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         visible = false;
+        if (endEditor != null) endEditor.stop();
         for (AlertPanel panel : activePanels) panel.pauseMedia();
         handler.removeCallbacks(tick);
         AlertService.refreshIfRunning();
@@ -602,8 +604,11 @@ public final class MainActivity extends Activity {
                 15, Ui.TEXT, false), 8);
             TextView status = Ui.label(this, "", 14, Ui.MINT, true);
             Runnable update = () -> {
-                String more = LimitOptions.summary(limiter,System.currentTimeMillis());
-                status.setText(limiterStatus(limiter)+(more.isEmpty()?"":"\n"+more));
+                String more = LimitOptions.summary(limiter, System.currentTimeMillis());
+                int mode = limiter.notice.at > 0 ? limiter.notice.mode(limiter) : limiter.endMode;
+                String sound = !limiter.enabled || mode == Limiter.END_OFF ? ""
+                    : "\nAt end · " + BlockEndOptions.description(mode, limiter.endSeconds);
+                status.setText(limiterStatus(limiter)+sound+(more.isEmpty()?"":"\n"+more));
             };
             meters.add(update);
             update.run();
@@ -677,6 +682,8 @@ public final class MainActivity extends Activity {
         Spinner lockMode = spinner(form, "During a block", new String[] {
             "Lock this limiter", "Lock changes across Hour Back", "Allow changes"
         }, current == null ? Limiter.LOCK_THIS : current.lockMode);
+        BlockEndOptions completion = new BlockEndOptions(form, current, this::requestExact);
+        endEditor = completion;
         Advanced advanced = new Advanced(form, "Schedules, warnings, screen locking and popup options");
         LinearLayout more = advanced.body;
         EditText folder = field(more, "Folder (optional)", current == null ? "" : current.folder, false);
@@ -722,7 +729,11 @@ public final class MainActivity extends Activity {
             builder.setNeutralButton("Delete", (dialog, which) -> confirmDelete(current));
         }
         AlertDialog dialog = show(builder);
-        dialog.setOnDismissListener(ignored -> art.close());
+        dialog.setOnDismissListener(ignored -> {
+            completion.stop();
+            if (endEditor == completion) endEditor = null;
+            art.close();
+        });
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             if (store.locked(current)) {
                 toast("This limiter is locked until the block ends.");
@@ -779,7 +790,7 @@ public final class MainActivity extends Activity {
             limiter.message = message.getText().toString().trim();
             limiter.folder = folder.getText().toString().trim();
             if (allow != null) limiter.allowRewards = allow.isChecked();
-            if (!options.applyTo(limiter)) return;
+            if (!completion.applyTo(limiter) || !options.applyTo(limiter)) return;
             String oldImage = limiter.image;
             limiter.image = art.id();
             if (LimitOptions.defer(store,current,limiter,System.currentTimeMillis())) {

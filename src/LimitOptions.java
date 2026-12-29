@@ -310,6 +310,7 @@ final class LimitOptions {
             .put("intentional", rule.intentional).put("delay", rule.delayMinutes)
             .put("warnings", formatWarnings(rule.warningSeconds))
             .put("countdownStart", rule.countdownStart).put("countdownEnd", rule.countdownEnd)
+            .put("endMode", rule.endMode).put("endSeconds", rule.endSeconds)
             .put("autoLock", rule.autoLock).put("relockSeconds", rule.relockSeconds)
             .put("resumeRelock", rule.resumeRelock)
             .put("dayStart", rule.dayStart).put("dayEnd", rule.dayEnd)
@@ -342,6 +343,12 @@ final class LimitOptions {
         rule.delayMinutes = bounded(data, "delay", 10_080);
         rule.warningSeconds = parseWarnings(data.optString("warnings", ""));
         rule.setCountdown(data.optInt("countdownStart"), data.optInt("countdownEnd"));
+        Object mode = data.opt("endMode"), duration = data.opt("endSeconds");
+        if (mode instanceof Integer && (int) mode >= Limiter.END_OFF && (int) mode <= Limiter.END_REPEAT
+                && duration instanceof Integer && (int) duration >= 1 && (int) duration <= Limiter.MAX_END_SECONDS) {
+            rule.endMode = (int) mode;
+            rule.endSeconds = (int) duration;
+        }
         // Never opt into automatic screen locking through JSON type coercion.
         Object value = data.opt("relockSeconds");
         long seconds = (value instanceof Integer || value instanceof Long) ? ((Number) value).longValue() : 0;

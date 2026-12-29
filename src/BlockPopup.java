@@ -33,6 +33,7 @@ import java.util.concurrent.Executors;
 
 final class BlockPopup {
     private static final ExecutorService ICONS = Executors.newSingleThreadExecutor();
+    private static final String NOTIFY_AT_END = "Notify when this timer is complete";
     private final LimiterService service;
     private final Store store;
     private final Context host;
@@ -49,6 +50,7 @@ final class BlockPopup {
     private volatile Dialog dialog;
     private Limiter limiter;
     private TextView time;
+    private Button endAlert;
     private TextView timer;
     private Button openExit;
     private Button emergencyExit;
@@ -98,6 +100,7 @@ final class BlockPopup {
         themed = null;
         limiter = null;
         time = null;
+        endAlert = null;
         edit = pause = disable = null;
     }
 
@@ -111,11 +114,28 @@ final class BlockPopup {
         }
         if (dialog == null) return;
         time.setText("Time limit active · " + Ui.duration(limiter.end() - now) + " left");
+        updateEndAlert();
         boolean editable = !store.locked(limiter);
         edit.setEnabled(editable);
         pause.setEnabled(editable);
         disable.setEnabled(editable);
         if (timer != null) updateTimer();
+    }
+
+    private void updateEndAlert() {
+        if (endAlert == null) return;
+        int mode = BlockEnds.mode(store, limiter);
+        String label;
+        switch (mode) {
+            case Limiter.END_CHIME: label = "Chime on · Cancel for this block"; break;
+            case Limiter.END_ALARM: label = "Alarm on · Cancel for this block"; break;
+            case Limiter.END_REPEAT: label = "Repeating chime · Cancel for this block"; break;
+            default: label = NOTIFY_AT_END;
+        }
+        if (!label.contentEquals(endAlert.getText())) {
+            endAlert.setText(label);
+            endAlert.setTextColor(mode == Limiter.END_OFF ? Ui.TEXT : Ui.MINT);
+        }
     }
 
     void show(Limiter rule, boolean settings) {
@@ -194,6 +214,17 @@ final class BlockPopup {
         time = Ui.label(themed, preview ? "Preview · " + rule.blockMinutes + " min block" : "", 15, Ui.MINT, true);
         Ui.add(card, time, 0);
         Ui.add(card, Ui.label(themed, rule.title, 22, Ui.TEXT, true), 4);
+        // Keep this next to the timer, above custom images and the app grid.
+        // A one-block sound choice never changes a locked limiter's rules.
+        if (!settings) {
+            endAlert = control(card, NOTIFY_AT_END, () -> {
+                if (dialog != next || store.limiters.get(rule.id) != rule
+                        || !rule.blocked(System.currentTimeMillis())) return;
+                BlockEnds.toggle(store, rule);
+                updateEndAlert();
+            });
+            endAlert.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        }
         boolean timed = !preview && !settings && rule.autoLock && Build.VERSION.SDK_INT >= 28;
         String message = settings ? store.warning : Backdrop.randomMessage(rule.message);
         if (!message.isEmpty()) {

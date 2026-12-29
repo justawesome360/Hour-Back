@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.justawesome360.comingsoon"
-    android:versionCode="11"
-    android:versionName="2.5.0">
+    android:versionCode="12"
+    android:versionName="2.6.0">
     <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="35" />
     <uses-feature android:name="android.software.device_admin" android:required="false" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -52,6 +52,16 @@
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Shows the user-requested alarm or reminder popup until the user acts on it." />
         </service>
+        <service android:name=".BlockSoundService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+        <receiver android:name=".BlockEnds" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
         <receiver android:name=".UnlockAdmin" android:exported="true"
             android:label="Hour Back · Failed unlock attempts"
             android:description="@string/unlock_admin_description"
