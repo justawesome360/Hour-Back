@@ -121,7 +121,11 @@ final class Rewards {
             catch(JSONException e){return;}
             save.run();
         });
-        if(old!=null)v.edit("Delete task",()->{tasks.remove(index);save.run();});
+        if(old!=null)v.edit("Move task to Trash",()->{
+            Trash.add(parent.a, TrashBin.TASK, old.optString("title"), old);
+            tasks.remove(index);
+            save.run();
+        });
         v.open();
     }
     private static void spend(Panel parent){

@@ -14,6 +14,7 @@ final class AlertPanel {
     private final Store store;
     private final Signal signal;
     private final TextView status;
+    private final AlertAttachment attachment;
     private final TextView snoozeLabel;
     private final EditText snoozeMinutes;
     private final Button snooze;
@@ -33,6 +34,8 @@ final class AlertPanel {
         Ui.add(view, Ui.label(context, signal.title, 23, Ui.TEXT, true), 4);
         status = Ui.label(context, "", 15, Ui.MUTED, false);
         Ui.add(view, status, 6);
+        attachment = signal.media.isEmpty() ? null : new AlertAttachment(context, signal);
+        if (attachment != null) Ui.add(view, attachment, 8);
         String[] taskList = signal.tasks();
         tasks = new CheckBox[taskList.length];
         for (int i = 0; i < taskList.length; i++) {
@@ -132,7 +135,19 @@ final class AlertPanel {
         update();
     }
 
+    void pauseMedia() {
+        if (attachment != null) attachment.pause();
+    }
+
+    void resumeMedia() {
+        if (attachment != null) attachment.resume();
+    }
+
     void update() {
+        if (attachment != null) {
+            attachment.setVisibility(signal.state == Signal.FIRED && !signal.quiet ? View.VISIBLE : View.GONE);
+            attachment.update();
+        }
         boolean confirming = signal.state == Signal.CONFIRMING;
         long now = System.currentTimeMillis();
         if (confirming) {

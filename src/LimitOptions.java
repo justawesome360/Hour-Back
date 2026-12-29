@@ -445,8 +445,7 @@ final class LimitOptions {
                         if (minutes >= 1 && minutes <= 10_080) rule.pause(minutes, now, false);
                         break;
                     case "deletion":
-                        store.limiters.remove(rule.id);
-                        Backdrop.delete(store.context, rule.image);
+                        Trash.limiter(store, rule);
                         break;
                     case "edit":
                         JSONObject info = new JSONObject(rule.changeDetails);
@@ -454,6 +453,7 @@ final class LimitOptions {
                             Limiter revised = Store.importLimiter(info);
                             revised.inheritProgress(rule, now);
                             clearPending(revised);
+                            Trash.artChanged(store.context, rule, revised);
                             store.limiters.put(rule.id, revised);
                             if (!rule.image.equals(revised.image)) Backdrop.delete(store.context, rule.image);
                         }

@@ -44,10 +44,13 @@ final class SettingsExtras {
         change(data, "Import settings", () -> Backups.choose(activity, false));
         change(data, "Restore local backup", () -> Backups.list(activity));
 
-        LinearLayout about = section(parent, "Hour Back 2.2.0");
+        LinearLayout about = section(parent, "Hour Back 2.3.0");
         Ui.add(about, Ui.button(activity, "Permission diagnostics", () -> diagnostics(activity)), 4);
         Ui.add(about, Ui.button(activity, "What’s new", () -> {
-            String notes = "2.2.0\nChoose which limiters lock your screen when a block starts. " +
+            String notes = "2.3.0\nRepeat reminders every few minutes or hours, including after completion. " +
+                "Choose phone sounds or local audio, pictures, GIFs and videos for alerts. " +
+                "Restore deleted items in Tools → Trash and set how long to keep them.\n\n" +
+                "2.2.0\nChoose which limiters lock your screen when a block starts. " +
                 "After unlocking, the popup gives you five seconds by default. Change the delay or choose " +
                 "to resume the countdown when you return under Advanced limits and schedules.\n\n" +
                 "2.1.0\nLock the screen from a blocker on Android 9 or newer. Leave room for edge gestures, " +

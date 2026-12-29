@@ -51,9 +51,25 @@ To download the latest version, do NOT download the source code. Unless you wann
 
 # Other:
 
-### Getting started with 2.2.0
+### Getting started with 2.3.0
 
 Open the signed APK linked at the top of the [latest release](https://github.com/justawesome360/Hour-Back/releases/latest). Tap **Update** on an existing installation. Your old limiters, alarms and reminders carry over. No account or Internet permission is required. The update button opens GitHub in your browser.
+
+### Reminders and alarms in 2.3.0
+
+Want a reminder one hour after you actually finish something? Choose **Repeat → Every X hours**, enter **1**, then check **Repeat after completion**. If you finish at 10:17, the next reminder will be at 11:17. Snoozing won’t start the clock. Choose **Every X minutes** for shorter intervals. Leave the checkbox off to stick to the original schedule.
+
+- Open **Sound selection** on a reminder or **Sound and vibration** on an alarm. Choose a phone notification sound, alarm tone or ringtone, or pick your own audio file. A chime plays once and a ringing alarm repeats.
+- Open **Picture or video** to attach a photo, GIF or video. GIFs and videos play once unless you turn on looping. **Include video audio** plays the soundtrack alongside the chime or alarm. It starts muted by default.
+- See the attachment in the popup or tap the notification to open the alert. Anyone who can see an enabled lock-screen popup may see the attachment too. Keep the original files on the phone. Try **More → Test now** to check that your device can play them.
+
+### Trash
+
+Open **Tools → Trash** or **Settings → Trash** to restore an item, delete it forever or empty the bin. **Change how long to keep items** adjusts the 30-day default for existing and future items. You can choose 1 to 3,650 days. If the phone is asleep when an item expires, Android may defer cleanup until it wakes.
+
+Deleted reminders, alarms, limiters, reward tasks and focus profiles go here. You can also recover cleared statistics, emergency history, removed website filters, backgrounds and alert attachments. Emptying Trash leaves original media files on your phone.
+
+In a reminder, expand **Repeats and snoozing** and turn on **Move to Trash after completion** to keep a copy when you finish. Each completed repeat gets its own copy, and the next one stays scheduled. Restoring a completed reminder creates a one-time reminder at a new time. Limiters restored from Trash start disabled for review.
 
 ### Automatic screen locking in 2.2.0
 
@@ -98,11 +114,11 @@ Screen wake and lock-screen controls can be set globally or per alert. Lock-scre
 
 Choose a theme, accent, type style, button order, grid sizing and popup appearance under **Settings**. Pick a local photo and adjust Gaussian or bokeh blur. Individual limiters can have a background and a choice of messages or pictures.
 
-Automatic local backups keep up to three changed settings snapshots. Export a ZIP before uninstalling. It can contain private photos, reminder text and other unencrypted settings. Restored limiters start disabled for review. Device permissions, activity history, balances, running timers and emergency credentials do not transfer. Re-select local alarm audio if needed.
+Automatic local backups keep up to three changed settings snapshots. Export a ZIP before uninstalling. It can contain private photos, reminder text and other unencrypted settings. Restored limiters start disabled for review. Device permissions, activity history, balances, running timers and emergency credentials do not transfer. Trash stays on this device. After restoring a backup, choose alert sounds and attachments again.
 
 ### Building from source
 
-Use a JDK, Android SDK Platform 35, Build Tools 35.0.0 and zip. Set `ANDROID_HOME`, `APK_KEYSTORE` and `APK_KEY_ALIAS` and run `./build.sh`. The signed APK goes to `build/hour-back-2.2.0.apk`. Keep the signing key private and use the same one for future releases. Minimum Android version is 6.0 (API 23). Quick Settings tiles require Android 7 or later.
+Use a JDK, Android SDK Platform 35, Build Tools 35.0.0 and zip. Set `ANDROID_HOME`, `APK_KEYSTORE` and `APK_KEY_ALIAS` and run `./build.sh`. The signed APK goes to `build/hour-back-2.3.0.apk`. Keep the signing key private and use the same one for future releases. Minimum Android version is 6.0 (API 23). Quick Settings tiles require Android 7 or later.
 
 Run the core checks in Bash with a JDK and Android SDK.
 

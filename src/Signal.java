@@ -34,6 +34,8 @@ final class Signal {
     int occurrence;
     int repeat;
     int interval = 60;
+    boolean afterCompletion;
+    boolean trashOnComplete;
     int randomMinutes;
     String weekend = "", holiday = "", holidays = "";
     int retryMinutes;
@@ -48,6 +50,9 @@ final class Signal {
     String checklist = "";
     final Set<Integer> checked = new HashSet<>();
     String sound = "", vibration = "";
+    String media = "", mediaType = "";
+    boolean mediaLoop, videoAudio;
+    transient boolean mediaPlayed;
     int fadeSeconds;
     boolean followup;
     int challenge;
@@ -90,6 +95,7 @@ final class Signal {
     }
 
     void fire() {
+        mediaPlayed = false;
         state = FIRED;
         quiet = false;
         early = false;
@@ -108,6 +114,7 @@ final class Signal {
     }
 
     void resetOccurrence() {
+        mediaPlayed = false;
         state = WAITING;
         confirmAt = retryAt = usageMillis = 0;
         offerLockScreen = quiet = early = scanned = false;
@@ -143,6 +150,7 @@ final class Signal {
             .put("snooze", snoozeMinutes).put("confirm_seconds", confirmSeconds)
             .put("state", state).put("quiet", quiet).put("confirm_at", confirmAt)
             .put("anchor", anchor).put("occurrence", occurrence).put("repeat", repeat)
+            .put("after_completion", afterCompletion).put("trash_on_complete", trashOnComplete)
             .put("interval", interval).put("random_minutes", randomMinutes).put("weekend", weekend)
             .put("holiday", holiday).put("holidays", holidays).put("retry", retryMinutes)
             .put("escalating", escalating).put("stage", stage).put("retry_at", retryAt)
@@ -150,6 +158,8 @@ final class Signal {
             .put("dependency", dependency).put("snoozes", snoozes).put("max_snoozes", maxSnoozes)
             .put("checklist", checklist).put("checked", new JSONArray(checked))
             .put("sound", sound).put("vibration", vibration).put("fade", fadeSeconds)
+            .put("media", media).put("media_type", mediaType)
+            .put("media_loop", mediaLoop).put("video_audio", videoAudio)
             .put("followup", followup).put("challenge", challenge).put("answer", answer)
             .put("early", early).put("test", test);
     }
@@ -179,6 +189,8 @@ final class Signal {
         s.occurrence = number(item, "occurrence", 0, 0, 100000000);
         s.repeat = number(item, "repeat", 0, 0, 5);
         s.interval = number(item, "interval", 60, 1, 525600);
+        s.afterCompletion = !s.alarm && s.repeat == AlertSchedule.CUSTOM && item.optBoolean("after_completion");
+        s.trashOnComplete = !s.alarm && item.optBoolean("trash_on_complete");
         s.randomMinutes = number(item, "random_minutes", 0, 0, 10080);
         s.weekend = item.optString("weekend");
         s.holiday = item.optString("holiday");
@@ -200,6 +212,13 @@ final class Signal {
         }
         String uri = item.optString("sound");
         if (uri.startsWith("content://")) s.sound = uri;
+        String media = item.optString("media"), type = item.optString("media_type");
+        if (media.startsWith("content://") && (type.startsWith("image/") || type.startsWith("video/"))) {
+            s.media = media;
+            s.mediaType = type;
+            s.mediaLoop = item.optBoolean("media_loop");
+            s.videoAudio = type.startsWith("video/") && item.optBoolean("video_audio");
+        }
         s.vibration = item.optString("vibration");
         s.fadeSeconds = number(item, "fade", 0, 0, 600);
         s.followup = item.optBoolean("followup");

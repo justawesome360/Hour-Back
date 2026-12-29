@@ -156,8 +156,9 @@ final class Profiles {
                 save.run();
             } catch(JSONException e){v.toast("Could not save profile.");}
         });
-        if(index>=0)v.edit("Delete profile",()->{
+        if(index>=0)v.edit("Move profile to Trash",()->{
             if(!status(a).isEmpty())return;
+            Trash.add(a, TrashBin.PROFILE, x.optString("title","Focus"), x);
             items.remove(index);save.run();
         });
         v.open();

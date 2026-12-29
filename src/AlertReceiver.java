@@ -9,6 +9,8 @@ public final class AlertReceiver extends BroadcastReceiver {
     public void onReceive(Context context, Intent intent) {
         String action = intent.getAction();
         if (!Alerts.DUE.equals(action) && !Alerts.SNOOZE.equals(action) && !Alerts.COMPLETE.equals(action)) {
+            Trash.sweep(Store.get(context));
+            if (Trash.SWEEP.equals(action)) return;
             Alerts.restore(context);
             Alerts.publish(context);
             return;

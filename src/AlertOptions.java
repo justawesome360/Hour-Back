@@ -3,6 +3,7 @@ package com.justawesome360.comingsoon;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.view.View;
+import android.widget.AdapterView;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -19,11 +20,16 @@ final class AlertOptions {
     private final boolean alarm;
     private final Store store;
     private Spinner repeat, dependency, challenge;
+    private EditText intervalHours;
+    private CheckBox afterCompletion;
     private CheckBox escalate, followup, unlimited;
     private EditText interval, random, weekend, holidays, holiday, retries, minutes, tasks, limit,
         fade, vibration, phrase;
     private final ArrayList<Integer> dependencies = new ArrayList<>();
-    private String app, sound, qr;
+    private String app, qr;
+    private final AlertSound selectedSound;
+    private final AlertMedia.Editor media;
+    private CheckBox trashOnComplete;
     private final Signal initial;
 
     private LinearLayout section(LinearLayout parent, String name) {
@@ -74,9 +80,31 @@ final class AlertOptions {
         store = Store.get(context);
         initial = current == null ? new Signal() : current;
         Signal s = initial;
-        repeat = spinner(form, "Repeat", AlertSchedule.MODES, s.repeat);
+        int repeatMode = AlertSchedule.editorMode(s);
+        repeat = spinner(form, "Repeat", AlertSchedule.MODES, repeatMode);
+        LinearLayout minuteFields = Ui.column(context);
+        interval = field(minuteFields, "Minutes between repeats", repeatMode == AlertSchedule.CUSTOM
+            ? String.valueOf(s.interval) : "1", true);
+        Ui.add(form, minuteFields, 0);
+        LinearLayout hourFields = Ui.column(context);
+        intervalHours = field(hourFields, "Hours between repeats", repeatMode == AlertSchedule.HOURS
+            ? String.valueOf(s.interval / 60) : "1", true);
+        Ui.add(form, hourFields, 0);
+        LinearLayout timing = Ui.column(context);
+        if (!alarm) {
+            afterCompletion = check(timing, "Repeat after completion", s.afterCompletion);
+            hint(timing, "Start the interval when you confirm completion. Leave this off to keep the original schedule.");
+            Ui.add(form, timing, 0);
+        }
+        repeat.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int index, long id) {
+                minuteFields.setVisibility(index == AlertSchedule.CUSTOM ? View.VISIBLE : View.GONE);
+                hourFields.setVisibility(index == AlertSchedule.HOURS ? View.VISIBLE : View.GONE);
+                timing.setVisibility(index >= AlertSchedule.CUSTOM ? View.VISIBLE : View.GONE);
+            }
+        });
         LinearLayout schedule = section(form, "Timing and exceptions");
-        interval = field(schedule, "Custom repeat interval in minutes", "" + s.interval, true);
         random = field(schedule, "Random window after each time in minutes", "" + s.randomMinutes, true);
         hint(schedule, "For a random time from 9 to 10, choose 9:00 and enter 60. Use 0 for an exact time.");
         weekend = field(schedule, "Weekend time", s.weekend, false);
@@ -94,7 +122,9 @@ final class AlertOptions {
         } else {
             retries = field(behavior, "Repeat until completed · minutes, 0 for off", "" + s.retryMinutes, true);
             escalate = check(behavior, "Escalate from notification to popup to ringing", s.escalating);
-            hint(behavior, "Each step uses the repeat interval above. Escalation overrides the usual alert style and sound.");
+            hint(behavior, "Each step uses the retry interval above. Escalation plays the selected sound once at first, then repeats it at the ringing stage.");
+            trashOnComplete = check(behavior, "Move to Trash after completion", s.trashOnComplete);
+            hint(behavior, "For a repeating reminder, only the completed occurrence goes to Trash. The next one stays scheduled.");
             LinearLayout conditions = section(form, "Conditions and checklist");
             hint(conditions, "After the scheduled time, wait for these conditions. App triggers need the Hour Back app limiter accessibility service.");
             app = s.app;
@@ -117,19 +147,10 @@ final class AlertOptions {
             tasks.setMinLines(2);
             tasks.setMaxLines(6);
         }
+        media = new AlertMedia.Editor(context, section(form, "Picture or video"), s);
+        LinearLayout audio = section(form, alarm ? "Sound and vibration" : "Sound selection");
+        selectedSound = new AlertSound(context, audio, s, alarm);
         if (alarm) {
-            LinearLayout audio = section(form, "Sound and vibration");
-            sound = s.sound;
-            Button pick = Ui.button(context, sound.isEmpty() ? "Choose local audio" : "Change local audio", () -> {});
-            pick.setOnClickListener(v -> AlertSetupActivity.launch(context, false, uri -> {
-                sound = uri;
-                pick.setText("Change local audio");
-            }));
-            Ui.add(audio, pick, 4);
-            Ui.add(audio, Ui.button(context, "Use system alarm sound", () -> {
-                sound = "";
-                pick.setText("Choose local audio");
-            }), 0);
             fade = field(audio, "Gradual volume increase · seconds, 0 for off", "" + s.fadeSeconds, true);
             vibration = field(audio, "Vibration pattern · milliseconds", s.vibration, false);
             hint(audio, "Use 300,200,300 for two pulses and a pause. Each value can be 20–5000 ms. Leave blank for none.");
@@ -156,8 +177,11 @@ final class AlertOptions {
     }
 
     boolean apply(Signal s, long now, boolean immediate) {
-        s.repeat = repeat.getSelectedItemPosition();
-        s.interval = s.repeat == AlertSchedule.CUSTOM ? Ui.number(interval, 1, 525600) : initial.interval;
+        int mode = repeat.getSelectedItemPosition();
+        s.repeat = mode == AlertSchedule.HOURS ? AlertSchedule.CUSTOM : mode;
+        s.interval = mode == AlertSchedule.HOURS ? Ui.number(intervalHours, 1, 8760) * 60
+            : mode == AlertSchedule.CUSTOM ? Ui.number(interval, 1, 525600) : initial.interval;
+        s.afterCompletion = !alarm && s.repeat == AlertSchedule.CUSTOM && afterCompletion.isChecked();
         s.randomMinutes = Ui.number(random, 0, 10080);
         if (s.interval < 1 || s.randomMinutes < 0) return error("Check the timing fields.");
         if (s.repeat == AlertSchedule.CUSTOM && s.randomMinutes >= s.interval
@@ -172,12 +196,11 @@ final class AlertOptions {
             return error("Use MM-DD holiday dates and HH:mm times or skip.");
         }
         if (s.repeat == AlertSchedule.CUSTOM && (!s.weekend.isEmpty() || !s.holiday.isEmpty())) {
-            return error("Clear weekend and holiday times for custom intervals.");
+            return error("Clear weekend and holiday times for minute or hour repeats.");
         }
         s.maxSnoozes = unlimited.isChecked() ? -1 : Ui.number(limit, 0, 100);
         if (!unlimited.isChecked() && s.maxSnoozes < 0) return error("Choose 0–100 snoozes.");
         if (alarm) {
-            s.sound = sound;
             s.fadeSeconds = Ui.number(fade, 0, 600);
             s.vibration = vibration.getText().toString().replace(" ", "");
             s.followup = followup.isChecked();
@@ -196,6 +219,7 @@ final class AlertOptions {
                 }
             }
         } else {
+            s.trashOnComplete = trashOnComplete.isChecked();
             s.retryMinutes = Ui.number(retries, 0, 10080);
             s.escalating = escalates();
             if (s.retryMinutes < 0 || s.escalating && s.retryMinutes == 0) {
@@ -233,12 +257,23 @@ final class AlertOptions {
             s.snoozes = initial.snoozes;
             s.usageMillis = initial.usageMillis;
             if (s.checklist.equals(initial.checklist)) s.checked.addAll(initial.checked);
-            return true;
+            return applyMedia(s);
         }
         s.anchor = s.dueAt;
         if (!AlertSchedule.next(s, immediate ? now - 1 : now, true)) {
             return error("No upcoming time matches these exceptions.");
         }
+        return applyMedia(s);
+    }
+
+    void close() {
+        selectedSound.releaseUnused(store);
+        media.releaseUnused(store);
+    }
+
+    private boolean applyMedia(Signal s) {
+        if (!media.apply(s)) return false;
+        selectedSound.apply(s);
         return true;
     }
 }

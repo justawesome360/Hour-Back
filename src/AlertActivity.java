@@ -93,6 +93,7 @@ public final class AlertActivity extends Activity {
         super.onResume();
         visible = true;
         AlertService.refreshIfRunning();
+        if (controls != null) controls.resumeMedia();
         refresh();
     }
 
@@ -100,6 +101,7 @@ public final class AlertActivity extends Activity {
     protected void onPause() {
         visible = false;
         handler.removeCallbacks(update);
+        if (controls != null) controls.pauseMedia();
         AlertService.refreshIfRunning();
         super.onPause();
     }

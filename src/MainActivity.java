@@ -52,6 +52,7 @@ public final class MainActivity extends Activity {
     private static final int ALARMS = 2;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ArrayList<AlertPanel> activePanels = new ArrayList<>();
+    private int openedSignalId = -1;
     private final ArrayList<Runnable> meters = new ArrayList<>();
     private final Button[] navigation = new Button[4];
     private final Runnable tick = new Runnable() {
@@ -150,9 +151,15 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
+        if (AlertMedia.result(this, request, result, data)) return;
         if (!SettingsExtras.result(this, request, result, data) && !picker.onResult(request, result, data)) {
             super.onActivityResult(request, result, data);
         }
+    }
+
+    @Override protected void onDestroy() {
+        AlertMedia.cancelPicker(this);
+        super.onDestroy();
     }
 
     private void openLimiter(Intent intent) {
@@ -194,6 +201,7 @@ public final class MainActivity extends Activity {
         }
         if (signal != null) {
             tab = signal.alarm ? ALARMS : REMINDERS;
+            openedSignalId = signal.id;
         }
         intent.removeExtra(Alerts.ID);
     }
@@ -204,6 +212,7 @@ public final class MainActivity extends Activity {
         visible = true;
         shownTab = tab;
         store.refresh(System.currentTimeMillis());
+        Trash.sweep(store);
         Alerts.restore(this);
         AlertService.resumeAlerts(this);
         Alerts.changed(this);
@@ -215,6 +224,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         visible = false;
+        for (AlertPanel panel : activePanels) panel.pauseMedia();
         handler.removeCallbacks(tick);
         AlertService.refreshIfRunning();
         TimeWidget.update(this, true);
@@ -340,12 +350,15 @@ public final class MainActivity extends Activity {
             menu.close();
             Panel log = new Panel(this,"Emergency history");
             log.text(store.preferences.getString("emergencyLog","No unlocks yet."));
-            log.edit("Clear history", () -> {
+            log.edit("Move history to Trash", () -> {
+                String history = store.preferences.getString("emergencyLog", "");
+                if (!history.isEmpty()) Trash.add(this, TrashBin.HISTORY, "Emergency unlock log", Trash.data("history", history));
                 store.preferences.edit().remove("emergencyLog").apply();
                 log.close();
             });
             log.open();
         });
+        menu.button("Trash", () -> { menu.close(); openTrash(); });
         menu.button("Settings", () -> {
             menu.close();
             navigation[SETTINGS].performClick();
@@ -353,7 +366,14 @@ public final class MainActivity extends Activity {
         menu.open();
     }
 
+    private void openTrash() {
+        deletedAlert = null;
+        render();
+        TrashPanel.open(this, this::render);
+    }
+
     private void renderSettings() {
+        Ui.add(content, Ui.button(this, "Trash · manage deleted items", this::openTrash), 8);
         Rewards.settings(this,content,this::render);
         LinearLayout alerts = Ui.card(this);
         Ui.add(content, alerts, 12);
@@ -718,6 +738,7 @@ public final class MainActivity extends Activity {
                 return;
             }
             if (current != null && current.changeAt > 0) LimitOptions.cancel(store,current);
+            Trash.artChanged(this, current, limiter);
             store.limiters.put(limiter.id, limiter);
             store.saveLimiters();
             if (!oldImage.equals(limiter.image)) {
@@ -729,24 +750,16 @@ public final class MainActivity extends Activity {
     }
 
     private void confirmDelete(Limiter limiter) {
-        show(new AlertDialog.Builder(this).setTitle("Delete this limiter?")
-            .setNegativeButton("Cancel", null).setPositiveButton("Delete", (dialog, which) -> {
+        show(new AlertDialog.Builder(this).setTitle("Move this limiter to Trash?")
+            .setNegativeButton("Cancel", null).setPositiveButton("Move to Trash", (dialog, which) -> {
                 if (store.locked(limiter)) {
                     toast("This limiter is locked until the block ends.");
-                } else if (!LimitOptions.deferDelete(store,limiter,System.currentTimeMillis())) {
-                    store.limiters.remove(limiter.id);
-                    store.saveLimiters();
-                    AlertDialog undo = show(new AlertDialog.Builder(this).setTitle("Limiter deleted")
-                        .setPositiveButton("Undo", (d,w) -> {
-                            if (allowChanges()) {
-                                store.limiters.put(limiter.id,limiter);
-                                store.saveLimiters();
-                                render();
-                            }
-                        }).setNegativeButton("Done",null));
-                    undo.setOnDismissListener(d -> {
-                        if (!store.limiters.containsKey(limiter.id)) Backdrop.delete(this,limiter.image);
-                    });
+                } else if (store.limiters.get(limiter.id) == limiter
+                        && !LimitOptions.deferDelete(store, limiter, System.currentTimeMillis())) {
+                    TrashBin.Entry e = Trash.limiter(store, limiter);
+                    if (e != null) show(new AlertDialog.Builder(this).setTitle("Limiter moved to Trash")
+                        .setPositiveButton("Undo", (d,w) -> TrashPanel.restore(this, e, true, this::render))
+                        .setNegativeButton("Done", null));
                 }
                 render();
             }));
@@ -786,23 +799,31 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private Signal deletedAlert;
+    private TrashBin.Entry deletedAlert;
+
+    private void trashAlert(Signal signal) {
+        deletedAlert = Alerts.trash(this, signal);
+        if (deletedAlert != null) toast("Moved to Trash");
+    }
 
     private void renderSignals(boolean alarms) {
-        if (deletedAlert != null && deletedAlert.alarm == alarms) {
-            Signal deleted = deletedAlert;
-            Ui.add(content, changeButton("Undo delete · " + deleted.title, () -> {
-                if (!Alerts.schedule(this, deleted)) {
-                    requestExact();
-                    return;
-                }
-                deletedAlert = null;
-                store.signals.put(deleted.id, deleted);
-                store.saveSignals();
-                render();
-            }), 6);
+        if (deletedAlert != null && deletedAlert.item.optBoolean("alarm") == alarms
+                && deletedAlert.expires(Trash.days(store)) > System.currentTimeMillis()) {
+            TrashBin.Entry deleted = deletedAlert;
+            Ui.add(content, changeButton("Undo delete · " + deleted.title, () ->
+                TrashPanel.restore(this, deleted, true, () -> {
+                    deletedAlert = null;
+                    render();
+                })), 6);
         }
-        for (Signal signal : store.signals.values()) {
+        // Show the alert the user opened first, even when other alerts are due.
+        Signal opened = store.signals.get(openedSignalId);
+        ArrayList<Signal> order = new ArrayList<>(store.signals.values());
+        if (opened != null && opened.state != Signal.WAITING && opened.alarm == alarms) {
+            order.remove(opened);
+            order.add(0, opened);
+        }
+        for (Signal signal : order) {
             if (signal.alarm == alarms && signal.state != Signal.WAITING) {
                 AlertPanel panel = new AlertPanel(this, signal, this::render, false);
                 activePanels.add(panel);
@@ -827,8 +848,7 @@ public final class MainActivity extends Activity {
             Ui.add(card, Ui.label(this, signal.title, 20, Ui.TEXT, true), 0);
             String dateText = signal.conditional() && signal.dueAt <= System.currentTimeMillis()
                 ? "Waiting for condition" : displayDate(signal.dueAt);
-            String cadence = signal.repeat == AlertSchedule.CUSTOM ? "Every " + signal.interval + " min"
-                : AlertSchedule.MODES[signal.repeat];
+            String cadence = AlertSchedule.summary(signal);
             Ui.add(card, Ui.label(this, dateText + " · " + cadence, 15, Ui.MINT, false), 4);
             if (!Profiles.includes(this, signal)) {
                 Ui.add(card, Ui.label(this, "Paused by profile", 14, Ui.AMBER, false), 4);
@@ -846,6 +866,12 @@ public final class MainActivity extends Activity {
                 : signal.popup ? "Popup" : "Notification";
             Ui.add(card, Ui.label(this, signal.escalating ? "Notification → popup → alarm" : presentation + (signal.looping ? " · Alarm sound" : " · Chime"),
                 14, Ui.MUTED, false), 4);
+            ArrayList<String> extras = new ArrayList<>();
+            if (!signal.sound.isEmpty()) extras.add("Custom sound");
+            if (!signal.media.isEmpty()) extras.add(signal.mediaType.startsWith("video/") ? "Video"
+                : "image/gif".equals(signal.mediaType) ? "GIF" : "Picture");
+            if (signal.trashOnComplete) extras.add("Trash after completion");
+            if (!extras.isEmpty()) Ui.add(card, Ui.label(this, TextUtils.join(" · ", extras), 14, Ui.MUTED, false), 4);
             LinearLayout actions = new LinearLayout(this);
             actions.addView(changeButton("Edit", () -> editSignal(signal, alarms)), new LinearLayout.LayoutParams(0,-2,1));
             actions.addView(changeButton("More", () -> signalMenu(signal)), new LinearLayout.LayoutParams(0,-2,1));
@@ -864,7 +890,7 @@ public final class MainActivity extends Activity {
         options.add("Test now");
         if (!signal.alarm) options.add("Complete early");
         if (signal.repeat != 0) options.add("Skip next occurrence");
-        options.add("Delete");
+        options.add("Move to Trash");
         show(new AlertDialog.Builder(this).setTitle(signal.title)
             .setItems(options.toArray(new String[0]), (d, which) -> {
                 if (!allowChanges() || signal.state != Signal.WAITING || store.signals.get(signal.id) != signal) return;
@@ -879,10 +905,11 @@ public final class MainActivity extends Activity {
                         Alerts.schedule(this, copy);
                         break;
                     case "Test now":
-                        Alerts.test(this, signal);
+                        openedSignalId = Alerts.test(this, signal);
                         scroll.scrollTo(0, 0);
                         break;
                     case "Complete early":
+                        openedSignalId = signal.id;
                         signal.state = Signal.FIRED;
                         signal.early = true;
                         signal.startCompletion(System.currentTimeMillis());
@@ -892,9 +919,8 @@ public final class MainActivity extends Activity {
                     case "Skip next occurrence":
                         if (!Alerts.skip(this, signal)) toast("No later occurrence is available.");
                         break;
-                    case "Delete":
-                        deletedAlert = signal;
-                        Alerts.remove(this, signal);
+                    case "Move to Trash":
+                        trashAlert(signal);
                         break;
                 }
                 render();
@@ -981,13 +1007,13 @@ public final class MainActivity extends Activity {
         if (current != null) {
             builder.setNeutralButton("Delete", (dialog, which) -> {
                 if (current.state == Signal.WAITING && allowChanges()) {
-                    deletedAlert = current;
-                    Alerts.remove(this, current);
+                    trashAlert(current);
                 }
                 render();
             });
         }
         AlertDialog dialog = show(builder);
+        dialog.setOnDismissListener(ignored -> options.close());
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             if (!allowChanges()) {
                 dialog.dismiss();
@@ -1070,6 +1096,7 @@ public final class MainActivity extends Activity {
                 toast("Set Reminder and alarm alerts to High for lock-screen popups.");
                 Alerts.openAlertChannel(this);
             }
+            Trash.filesChanged(this, current, signal);
             store.signals.put(signal.id, signal);
             store.saveSignals();
             dialog.dismiss();

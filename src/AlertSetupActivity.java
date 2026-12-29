@@ -3,6 +3,7 @@ package com.justawesome360.comingsoon;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.util.Base64;
@@ -24,8 +25,16 @@ public final class AlertSetupActivity extends Activity {
     }
 
     static void launch(Context c, boolean scan, Result callback) {
+        open(c, new Intent(c, AlertSetupActivity.class).putExtra("scan", scan), callback);
+    }
+
+    static void phoneSound(Context c, int type, String current, Result callback) {
+        open(c, new Intent(c, AlertSetupActivity.class).putExtra("tone", type)
+            .putExtra("current", current), callback);
+    }
+
+    private static void open(Context c, Intent intent, Result callback) {
         if (busy()) return;
-        Intent intent = new Intent(c, AlertSetupActivity.class).putExtra("scan", scan);
         if (!(c instanceof Activity)) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         result = callback;
         try {
@@ -46,14 +55,31 @@ public final class AlertSetupActivity extends Activity {
         if (state != null) return;
         AlertService.refreshIfRunning();
         boolean scan = getIntent().getBooleanExtra("scan", false);
-        Intent picker = scan ? new Intent(SCAN).putExtra("SCAN_MODE", "QR_CODE_MODE")
-            : new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+        int type = getIntent().getIntExtra("tone", 0);
+        Intent picker;
+        if (scan) {
+            picker = new Intent(SCAN).putExtra("SCAN_MODE", "QR_CODE_MODE");
+        } else if (type != 0) {
+            String current = getIntent().getStringExtra("current");
+            Uri defaultSound = RingtoneManager.getDefaultUri(type);
+            Uri existing = current != null && current.startsWith("content://media/")
+                ? Uri.parse(current) : defaultSound;
+            picker = new Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
+                .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, type)
+                .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                .putExtra(RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, defaultSound)
+                .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existing);
+        } else {
+            picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("audio/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
                     | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        }
         try {
             startActivityForResult(picker, 1);
         } catch (RuntimeException e) {
-            Toast.makeText(this, scan ? "Install a ZXing-compatible QR scanner." : "No audio picker found.",
+            Toast.makeText(this, scan ? "Install a ZXing-compatible QR scanner."
+                : type != 0 ? "Phone sounds unavailable. Choose an audio file instead." : "No audio picker found.",
                 Toast.LENGTH_LONG).show();
             finish();
         }
@@ -78,18 +104,34 @@ public final class AlertSetupActivity extends Activity {
                 String value = data.getStringExtra("SCAN_RESULT");
                 if (value != null && !value.isEmpty()) callback.accept(digest(value));
             } else {
-                Uri uri = data.getData();
-                if (uri != null && "content".equals(uri.getScheme())) {
-                    try {
-                        getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                        callback.accept(uri.toString());
-                    } catch (SecurityException denied) {
-                        Toast.makeText(this, "Choose a file with persistent read access.", Toast.LENGTH_LONG).show();
-                    }
-                }
+                soundResult(data, callback);
             }
         }
         finish();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void soundResult(Intent data, Result callback) {
+        boolean phone = getIntent().getIntExtra("tone", 0) != 0;
+        Object picked = phone ? data.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI) : null;
+        Uri uri = picked instanceof Uri ? (Uri) picked : data.getData();
+        if (uri == null || !"content".equals(uri.getScheme())) {
+            Toast.makeText(this, "Choose another sound or an audio file.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        // System tones are normally readable without a document grant.
+        // Files must still be readable after the phone restarts.
+        if (!phone || (data.getFlags() & Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0) {
+            try {
+                getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (SecurityException | IllegalArgumentException denied) {
+                if (!phone) {
+                    Toast.makeText(this, "Choose a file with persistent read access.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+            }
+        }
+        callback.accept(uri.toString());
     }
 
     @Override protected void onDestroy() {

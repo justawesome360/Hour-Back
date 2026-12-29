@@ -217,7 +217,7 @@ final class Backups {
             }
             String message = "Replace settings, blockers and alerts with this backup? Only use a file you trust.\n\n"
                 + data.rules.length() + " blockers will be restored disabled. Website filtering will also be off.\n"
-                + data.alerts.length() + " alerts will be restored. Expired one-time alerts are skipped. Reselect any custom sounds and fonts on a new device.\n\n"
+                + data.alerts.length() + " alerts will be restored. Expired one-time alerts are skipped. Reselect alert sounds, attachments and custom fonts. Trash stays on this device.\n\n"
                 + "The emergency challenge, activity history and earned balance stay on this device.";
             AlertDialog dialog = new AlertDialog.Builder(a).setTitle("Restore settings?").setMessage(message)
                 .setNegativeButton("Cancel", null).setPositiveButton("Restore", (ignored, which) -> install(a)).show();
@@ -254,7 +254,10 @@ final class Backups {
                 old.addAll(Backdrop.files(LimitOptions.pendingImage(rule)));
             }
             // Cancel replaced alarm intents without publishing intermediate states.
+            Set<String> documents = new HashSet<>();
             for (Signal signal : store.signals.values()) {
+                documents.add(signal.sound);
+                documents.add(signal.media);
                 Intent intent = new Intent(a, AlertReceiver.class).setAction(Alerts.DUE);
                 PendingIntent due = PendingIntent.getBroadcast(a, signal.id, intent,
                     PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
@@ -262,6 +265,7 @@ final class Backups {
             }
             data.restore(store.preferences, Ui.preferences(a));
             store.reload();
+            Trash.releaseUnused(store, Trash.read(store), documents);
             Profiles.sync(a, true);
             Alerts.changed(a);
             for (String name : old) Backdrop.delete(a, name);

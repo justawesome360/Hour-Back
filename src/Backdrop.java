@@ -301,6 +301,9 @@ final class Backdrop {
             return;
         }
         Set<String> obsolete = files(id);
+        for (TrashBin.Entry e : Trash.read(Store.get(context)).entries.values()) {
+            obsolete.removeAll(files(e.images()));
+        }
         obsolete.remove(settings(context).getString(PHOTO, ""));
         for (Limiter limiter : Store.get(context).limiters.values()) {
             obsolete.removeAll(files(limiter.image));
@@ -399,8 +402,10 @@ final class Backdrop {
                             return;
                         }
                         String old = prefs.getString(PHOTO, "");
+                        if (!old.isEmpty() && !old.equals(id)) {
+                            Trash.add(activity, TrashBin.BACKGROUND, "App background", Trash.data(PHOTO, old));
+                        }
                         prefs.edit().putString(PHOTO, id).apply();
-                        delete(activity, old);
                         changed.run();
                     });
                 }
@@ -424,6 +429,7 @@ final class Backdrop {
             if (photo.isEmpty()) return;
             Button remove = Ui.button(activity, "Remove background", () -> {
                 if (guard.canEdit()) {
+                    Trash.add(activity, TrashBin.BACKGROUND, "App background", Trash.data("photo", photo));
                     prefs.edit().remove(PHOTO).apply();
                     delete(activity, photo);
                     changed.run();

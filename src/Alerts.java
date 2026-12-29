@@ -215,7 +215,7 @@ final class Alerts {
         AlertService.start(context, signal.ringing() ? 0 : signal.id);
     }
 
-    static void test(Context context, Signal source) {
+    static int test(Context context, Signal source) {
         Store store = Store.get(context);
         Signal test = source.copy();
         test.resetOccurrence();
@@ -228,6 +228,7 @@ final class Alerts {
         test.followup = test.escalating = false;
         store.signals.put(test.id, test);
         deliver(context, test);
+        return test.id;
     }
 
     static void complete(Context context, Signal signal) {
@@ -252,23 +253,50 @@ final class Alerts {
             store.signals.put(check.id, check);
             schedule(context, check);
         }
-        if (!skip(context, signal)) remove(context, signal);
+        TrashBin bin = null;
+        if (!signal.alarm && !signal.test && signal.trashOnComplete) {
+            bin = Trash.read(store);
+            bin.addSignal(signal, true, now);
+        }
+        if (AlertSchedule.afterCompletion(signal, now)) {
+            reschedule(context, signal, bin);
+        } else {
+            remove(context, signal, bin);
+        }
     }
 
     static boolean skip(Context context, Signal signal) {
         if (!AlertSchedule.next(signal, System.currentTimeMillis(), false)) return false;
-        manager(context).cancel(NOTIFICATION_TAG, signal.id);
-        schedule(context, signal);
-        Store.get(context).saveSignals();
-        changed(context);
+        reschedule(context, signal, null);
         return true;
     }
 
-    static void remove(Context context, Signal signal) {
+    private static void reschedule(Context context, Signal signal, TrashBin bin) {
+        Store store = Store.get(context);
+        manager(context).cancel(NOTIFICATION_TAG, signal.id);
+        schedule(context, signal);
+        store.saveSignals(bin == null ? store.preferences.edit() : Trash.write(store, bin));
+        changed(context);
+    }
+
+    static TrashBin.Entry trash(Context context, Signal signal) {
+        Store store = Store.get(context);
+        if (store.signals.get(signal.id) != signal || store.allLocked()) return null;
+        TrashBin bin = Trash.read(store);
+        TrashBin.Entry entry = bin.addSignal(signal, false, System.currentTimeMillis());
+        remove(context, signal, bin);
+        return entry;
+    }
+
+    private static void remove(Context context, Signal signal, TrashBin bin) {
         cancel(context, signal);
         Store store = Store.get(context);
         store.signals.remove(signal.id);
-        store.saveSignals();
+        store.saveSignals(bin == null ? store.preferences.edit() : Trash.write(store, bin));
+        if (bin == null && (!signal.media.isEmpty() || !signal.sound.isEmpty())) {
+            Trash.releaseUnused(store, Trash.read(store),
+                new java.util.HashSet<>(java.util.Arrays.asList(signal.sound, signal.media)));
+        }
         manager(context).cancel(NOTIFICATION_TAG, signal.id);
         changed(context);
     }
@@ -364,6 +392,7 @@ final class Alerts {
     private static void post(Context context, Signal signal, boolean launch) {
         String message = signal.state == Signal.CONFIRMING ? "Open Hour Back to confirm"
             : signal.alarm ? "Alarm" : "Reminder";
+        if (!signal.media.isEmpty()) message += " · Tap to view attachment";
         boolean lockScreen = lockScreenEnabled(Store.get(context), signal);
         PendingIntent open = lockScreen ? lockControls(context, signal.id) : open(context, signal.id);
         Notification.Builder alert = builder(context, ALERT_CHANNEL)

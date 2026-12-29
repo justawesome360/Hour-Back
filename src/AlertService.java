@@ -7,24 +7,18 @@ import android.content.pm.ServiceInfo;
 import android.graphics.PixelFormat;
 import android.media.AudioAttributes;
 import android.media.AudioManager;
-import android.media.MediaPlayer;
-import android.media.RingtoneManager;
 import android.media.ToneGenerator;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
-import android.os.PowerManager;
 import android.os.Vibrator;
 import android.os.VibrationEffect;
-import android.os.SystemClock;
 import android.util.Log;
 import android.view.ContextThemeWrapper;
 import android.view.Gravity;
 import android.view.WindowManager;
 import android.widget.ScrollView;
-import java.io.IOException;
 
 public final class AlertService extends Service {
     private static AlertService instance;
@@ -33,7 +27,7 @@ public final class AlertService extends Service {
     private final Runnable update = this::refresh;
     private final Runnable finishChime = () -> {
         stopChime();
-        refresh();
+        handler.post(update);
     };
     private final Runnable repeatAlarmTone = new Runnable() {
         @Override
@@ -50,14 +44,14 @@ public final class AlertService extends Service {
     private AlertPanel panel;
     private int shownSignal;
     private int failedPopup;
-    private MediaPlayer player;
+    private AlertPlayer alarmPlayer;
+    private AlertPlayer chimePlayer;
     private ToneGenerator alarmTone;
     private ToneGenerator tone;
     private int chimeId;
     private int foregroundTypes;
     private boolean foreground;
     private Signal playing;
-    private long startedAt;
     private Vibrator vibrator;
 
     static void start(Context context, int chimeId) {
@@ -116,6 +110,7 @@ public final class AlertService extends Service {
         int requested = intent == null ? 0 : intent.getIntExtra(CHIME, 0);
         Signal chime = store.signals.get(requested);
         if (chime != null && chime.state == Signal.FIRED && !chime.quiet) {
+            stopChime();
             chimeId = requested;
         }
         // A foreground-service start requires this call even if the alert was handled in the meantime.
@@ -155,7 +150,8 @@ public final class AlertService extends Service {
             stopChime();
         }
         boolean keepPopup = popup != null && android.provider.Settings.canDrawOverlays(this);
-        boolean sound = ring || chimeId != 0;
+        boolean sound = ring || chimeId != 0
+            || (keepPopup && popup.videoAudio && popup.mediaType.startsWith("video/"));
         if (sound || keepPopup) {
             int types = sound ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK : 0;
             if (keepPopup && Build.VERSION.SDK_INT >= 34) {
@@ -167,13 +163,11 @@ public final class AlertService extends Service {
             stopAlarm();
             if (ring) startAlarm(ringing);
         }
-        if (player != null && startedAt != 0 && playing.fadeSeconds > 0) {
-            float elapsed = SystemClock.elapsedRealtime() - startedAt;
-            float volume = Math.min(1f, .06f + .94f * elapsed / (playing.fadeSeconds * 1000f));
-            player.setVolume(volume, volume);
-        }
-        if (chimeId != 0 && tone == null) {
-            startChime();
+        if (alarmPlayer != null) alarmPlayer.update();
+        if (chimePlayer != null) chimePlayer.update();
+        if (chimeId != 0 && tone == null && chimePlayer == null) {
+            if (chime.sound.isEmpty()) fallbackChime();
+            else chimePlayer = new AlertPlayer(this, handler, chime, false, finishChime, this::fallbackChime);
         }
         boolean canShow = keepPopup && !AlertSetupActivity.busy() && !EmergencyActivity.visible && !AlertActivity.visible
             && !MainActivity.showing(popup) && Alerts.overlayAvailable(this);
@@ -207,43 +201,11 @@ public final class AlertService extends Service {
                 Log.w("HourBack", "Vibration unavailable", unavailable);
             }
         }
-        try {
-            player = new MediaPlayer();
-            player.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
-            player.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
-            Uri uri = signal.sound.startsWith("content://") ? Uri.parse(signal.sound)
-                : RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM);
-            if (uri == null) {
-                uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
-            }
-            player.setDataSource(this, uri);
-            player.setLooping(true);
-            player.setOnPreparedListener(ready -> {
-                if (player == ready) {
-                    startedAt = SystemClock.elapsedRealtime();
-                    if (signal.fadeSeconds > 0) ready.setVolume(.06f, .06f);
-                    ready.start();
-                }
-            });
-            player.setOnErrorListener((failed, what, extra) -> {
-                if (player == failed) {
-                    fallbackAlarm();
-                }
-                return true;
-            });
-            player.prepareAsync();
-        } catch (IOException | RuntimeException error) {
-            Log.w("HourBack", "Could not play the device alarm sound", error);
-            fallbackAlarm();
-        }
+        alarmPlayer = new AlertPlayer(this, handler, signal, true, this::fallbackAlarm, this::fallbackAlarm);
     }
 
     private void fallbackAlarm() {
-        if (player != null) {
-            player.release();
-            player = null;
-        }
+        alarmPlayer = null;
         try {
             alarmTone = new ToneGenerator(AudioManager.STREAM_ALARM, 90);
             handler.post(repeatAlarmTone);
@@ -261,19 +223,19 @@ public final class AlertService extends Service {
             }
         }
         playing = null;
-        startedAt = 0;
         handler.removeCallbacks(repeatAlarmTone);
         if (alarmTone != null) {
             alarmTone.release();
             alarmTone = null;
         }
-        if (player != null) {
-            player.release();
-            player = null;
+        if (alarmPlayer != null) {
+            alarmPlayer.close();
+            alarmPlayer = null;
         }
     }
 
-    private void startChime() {
+    private void fallbackChime() {
+        chimePlayer = null;
         try {
             tone = new ToneGenerator(AudioManager.STREAM_NOTIFICATION, 65);
             tone.startTone(ToneGenerator.TONE_PROP_ACK, 380);
@@ -287,6 +249,10 @@ public final class AlertService extends Service {
     private void stopChime() {
         handler.removeCallbacks(finishChime);
         chimeId = 0;
+        if (chimePlayer != null) {
+            chimePlayer.close();
+            chimePlayer = null;
+        }
         if (tone != null) {
             tone.release();
             tone = null;
@@ -318,7 +284,8 @@ public final class AlertService extends Service {
             int type = Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                 : WindowManager.LayoutParams.TYPE_PHONE;
             WindowManager.LayoutParams params = new WindowManager.LayoutParams(width, -2, type,
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT);
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                PixelFormat.TRANSLUCENT);
             params.gravity = Gravity.CENTER;
             params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
             try {
@@ -346,7 +313,8 @@ public final class AlertService extends Service {
     @Override
     public void onDestroy() {
         instance = null;
-        handler.removeCallbacksAndMessages(null);
+        // A player may still post its cleanup after a slow document finishes opening.
+        handler.removeCallbacks(update);
         removePopup();
         stopAlarm();
         stopChime();

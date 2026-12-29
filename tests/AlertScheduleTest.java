@@ -12,8 +12,80 @@ public class AlertScheduleTest {
         return c.getTimeInMillis();
     }
 
+    private static void intervalChecks() {
+        long minute = Limiter.MINUTE;
+        long now = at(2024, 1, 1, 9);
+        Signal r = new Signal();
+        r.repeat = AlertSchedule.CUSTOM;
+        r.anchor = now + 5 * minute;
+        r.interval = 60;
+        assert AlertSchedule.editorMode(r) == AlertSchedule.HOURS;
+        assert AlertSchedule.summary(r).equals("Every hour");
+        // A first alert five minutes from now must not skip the first hour.
+        assert AlertSchedule.next(r, now, true);
+        assert r.dueAt == now + 5 * minute;
+        long first = r.dueAt;
+        assert AlertSchedule.afterCompletion(r, first + 20 * minute);
+        assert r.dueAt == first + 60 * minute;
+        assert AlertSchedule.afterCompletion(r, first + 180 * minute);
+        assert r.dueAt == first + 240 * minute;
+
+        // Clicking Completed quiets the alarm, but the clock starts at confirmation.
+        r.afterCompletion = true;
+        assert AlertSchedule.summary(r).equals("1 hour after completion");
+        assert AlertSchedule.next(r, now, true);
+        r.fire();
+        r.snooze(15, first);
+        r.fire();
+        assert r.anchor == first && r.dueAt == first + 15 * minute;
+        r.startCompletion(r.dueAt);
+        r.cancelCompletion();
+        assert r.anchor == first && r.dueAt == first + 15 * minute;
+        r.startCompletion(r.dueAt + minute);
+        long confirmed = r.dueAt + 2 * minute + 4321;
+        assert r.canComplete(confirmed);
+        assert AlertSchedule.afterCompletion(r, confirmed);
+        assert r.dueAt == confirmed + 60 * minute;
+        assert AlertSchedule.editorTime(r) == r.dueAt;
+        assert r.state == Signal.WAITING && !r.quiet && r.snoozes == 0;
+
+        // Skip preserves the current series. Confirming early starts a fresh interval.
+        assert AlertSchedule.next(r, confirmed + minute, false);
+        assert r.dueAt == confirmed + 120 * minute;
+        r.state = Signal.FIRED;
+        r.early = true;
+        r.startCompletion(confirmed + minute);
+        long early = confirmed + 2 * minute;
+        assert r.canComplete(early) && AlertSchedule.afterCompletion(r, early);
+        assert !r.early && r.dueAt == early + 60 * minute;
+
+        r.interval = 1;
+        assert AlertSchedule.editorMode(r) == AlertSchedule.CUSTOM;
+        assert AlertSchedule.summary(r).equals("1 minute after completion");
+        assert AlertSchedule.afterCompletion(r, r.dueAt);
+        assert r.dueAt == early + 61 * minute;
+        r.interval = 15;
+        assert AlertSchedule.summary(r).equals("15 minutes after completion");
+        assert AlertSchedule.afterCompletion(r, early + 95 * minute);
+        assert r.dueAt == early + 110 * minute;
+        r.interval = 120;
+        assert AlertSchedule.summary(r).equals("2 hours after completion");
+        long spring = at(2024, 3, 10, 1);
+        assert AlertSchedule.afterCompletion(r, spring);
+        assert r.dueAt == at(2024, 3, 10, 4);
+
+        // A stale flag on an alarm or one-off must not change its repeat policy.
+        r.alarm = true;
+        assert AlertSchedule.afterCompletion(r, r.dueAt + 15 * minute);
+        assert r.dueAt == spring + 240 * minute;
+        r.alarm = false;
+        r.repeat = 0;
+        assert !AlertSchedule.afterCompletion(r, r.dueAt);
+    }
+
     public static void main(String[] args) {
         TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"));
+        intervalChecks();
         Signal s = new Signal();
         s.anchor = at(2024, 1, 31, 7);
         s.repeat = 3;

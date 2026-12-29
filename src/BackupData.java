@@ -120,6 +120,10 @@ final class BackupData {
         for (int i = 0; i < signals.length(); i++) {
             Signal s = Signal.fromJson(signals.getJSONObject(i));
             if (s.test) continue;
+            // Private document grants cannot travel with a settings archive.
+            s.media = s.mediaType = "";
+            s.videoAudio = s.mediaLoop = false;
+            s.sound = "";
             require(s.id > 0 && s.id < Integer.MAX_VALUE - 1 && signalIds.add(s.id));
             require(AlertSchedule.validClock(s.weekend) && AlertSchedule.validClock(s.holiday));
             require(AlertSchedule.validHolidays(s.holidays));
@@ -174,6 +178,12 @@ final class BackupData {
             for (String key : group) edit.remove(key);
         }
         edit.remove("siteMode").remove("earnCap").remove("bankCap").remove("productiveInterval").remove("productiveReward");
+        // A local Trash item can still refer to an ID assigned after this backup.
+        int nextId = preferences.getInt("next_signal_id", 1);
+        if (nextId > app.optInt("next_signal_id", 1)) {
+            app.remove("next_signal_id");
+            edit.putInt("next_signal_id", nextId);
+        }
         apply(app, edit);
         apply(style, appearance.edit().clear());
     }

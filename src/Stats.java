@@ -292,6 +292,23 @@ final class Stats {
         });
     }
 
+    static boolean restore(Context c, JSONObject snapshot) {
+        SharedPreferences saved = prefs(c);
+        if (saved.contains("started")) return false;
+        current = null;
+        currentKey = null;
+        unflushed = 0;
+        SharedPreferences.Editor editor = saved.edit().putBoolean(ENABLED, false);
+        for (Iterator<String> keys = snapshot.keys(); keys.hasNext();) {
+            String key = keys.next();
+            if ("started".equals(key)) editor.putLong(key, snapshot.optLong(key));
+            else if ("goal".equals(key)) editor.putInt(key, snapshot.optInt(key));
+            else if (snapshot.opt(key) instanceof String) editor.putString(key, snapshot.optString(key));
+        }
+        editor.apply();
+        return true;
+    }
+
     static void open(Activity a) {
         open(a, 0);
     }
@@ -313,11 +330,13 @@ final class Stats {
         if (enabled && !prefs.contains("started")) prefs.edit().putLong("started", System.currentTimeMillis()).apply();
         if (prefs.contains("started")) {
             p.text("First enabled " + DateFormat.getDateInstance().format(new Date(prefs.getLong("started",0))));
-            p.edit("Erase statistics", () -> Backdrop.style(new AlertDialog.Builder(a)
-                .setTitle("Erase all statistics and stop recording?")
-                .setMessage("This also removes your goal. The separate emergency log stays in Settings.")
-                .setNegativeButton("Cancel",null).setPositiveButton("Erase",(d,w) -> {
+            p.edit("Move statistics to Trash", () -> Backdrop.style(new AlertDialog.Builder(a)
+                .setTitle("Move statistics to Trash and stop recording?")
+                .setMessage("Your goal moves with your statistics. You can delete them permanently in Trash.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Move to Trash",(d,w) -> {
                     if (!p.editable()) return;
+                    flush(prefs);
+                    Trash.add(a, TrashBin.STATS, "Activity and goal", new JSONObject(prefs.getAll()));
                     current = null;
                     currentKey = null;
                     unflushed = 0;

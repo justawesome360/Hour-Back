@@ -37,6 +37,10 @@ public class SiteService extends AccessibilityService {
                 selected.add(h);
             }
             if(selected.isEmpty()&&mode.getSelectedItemPosition()!=0){sites.setError("Add a domain first");return;}
+            Set<String> removed = new LinkedHashSet<>(domains);
+            removed.removeAll(selected);
+            if (!removed.isEmpty()) Trash.add(a, TrashBin.SITES, "Removed domains · " + removed.size(),
+                Trash.data("domains", new org.json.JSONArray(removed)));
             v.prefs.edit().putInt("siteMode",mode.getSelectedItemPosition()).putStringSet("domains",selected).apply();
             v.close();
             if(!connected && mode.getSelectedItemPosition()!=0)v.toast("Enable Hour Back website filter in Accessibility.");

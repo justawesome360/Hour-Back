@@ -192,6 +192,7 @@ final class Store {
     }
 
     int allocateSignalId() {
+        while (signals.containsKey(nextId)) ++nextId;
         return nextId++;
     }
 
@@ -212,6 +213,10 @@ final class Store {
     }
 
     void saveLimiters() {
+        saveLimiters(preferences.edit());
+    }
+
+    void saveLimiters(SharedPreferences.Editor edit) {
         JSONArray data = new JSONArray();
         try {
             for (Limiter limiter : limiters.values()) {
@@ -220,10 +225,14 @@ final class Store {
         } catch (JSONException error) {
             throw new IllegalStateException(error);
         }
-        preferences.edit().putLong("unlock_until", unlockUntil).putString("limiters", data.toString()).apply();
+        edit.putLong("unlock_until", unlockUntil).putString("limiters", data.toString()).apply();
     }
 
     void saveSignals() {
+        saveSignals(preferences.edit());
+    }
+
+    void saveSignals(SharedPreferences.Editor edit) {
         JSONArray data = new JSONArray();
         try {
             for (Signal signal : signals.values()) {
@@ -232,6 +241,6 @@ final class Store {
         } catch (JSONException error) {
             throw new IllegalStateException(error);
         }
-        preferences.edit().putInt("next_signal_id", nextId).putString("signals", data.toString()).apply();
+        edit.putInt("next_signal_id", nextId).putString("signals", data.toString()).apply();
     }
 }
