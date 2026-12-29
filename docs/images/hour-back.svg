@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 246" width="1180" height="246" role="img" aria-labelledby="title description">
+  <title id="title">Hour Back</title>
+  <desc id="description">A clock takes the place of the O. Three recent apps fan out behind a tiny video player.</desc>
+  <rect width="1180" height="246" rx="30" fill="#0d221c"/>
+  <g transform="translate(60 63)" fill="#f3fcf7">
+    <!-- Hour -->
+    <path d="M0 0h24v46h48V0h24v118H72V68H24v50H0Z"/>
+    <circle cx="157" cy="74" r="36" fill="none" stroke="#f3fcf7" stroke-width="20"/>
+    <path d="M157 58v16l13 8" fill="none" stroke="#87e5bc" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M216 30h23v49q0 21 17 21 21 0 21-24V30h23v88h-22v-11q-10 13-29 13-33 0-33-39Z"/>
+    <path d="M318 30h22v15q9-18 33-17v24q-32-3-32 29v37h-23Z"/>
+    <!-- Back -->
+    <g fill="#87e5bc">
+      <path fill-rule="evenodd" d="M420 0h50q41 0 41 31 0 17-16 25 21 7 21 29 0 33-44 33h-52Zm24 20v28h24q18 0 18-14t-18-14Zm0 47v31h27q20 0 20-16 0-15-21-15Z"/>
+      <path fill-rule="evenodd" d="M592 30h22v88h-22v-10q-10 12-27 12c-24 0-41-19-41-46s17-46 41-46q17 0 27 12Zm-45 44a22.5 25 0 1 0 45 0 22.5 25 0 1 0-45 0"/>
+      <path d="M713 52l-19 10q-7-13-21-13c-13 0-23 10-23 25s10 25 23 25q14 0 21-13l19 10q-12 24-40 24c-27 0-46-19-46-46s19-46 46-46q28 0 40 24Z"/>
+      <path d="M726-5h23v69l32-34h29l-36 37 39 51h-28l-27-36-9 9v27h-23Z"/>
+    </g>
+  </g>
+  <!-- Android Recents -->
+  <g transform="translate(1023 125)" stroke-linejoin="round">
+    <g fill="none" stroke="#275043" stroke-width="2">
+      <circle r="140" stroke-dasharray="3 10"/>
+      <circle r="121"/>
+    </g>
+    <g stroke="#0d221c" stroke-width="5">
+      <rect x="-58" y="-86" width="116" height="172" rx="19" fill="#ffbe82" transform="translate(-23 7) rotate(-17)"/>
+      <rect x="-58" y="-86" width="116" height="172" rx="19" fill="#85dfb5" transform="translate(26 6) rotate(17)"/>
+      <rect x="-58" y="-92" width="116" height="172" rx="19" fill="#f3fcf7"/>
+    </g>
+    <circle cx="-34" cy="-67" r="8" fill="#20916e"/>
+    <path d="M-15-67h35" stroke="#9cb9af" stroke-width="7" stroke-linecap="round"/>
+    <rect x="-43" y="-48" width="86" height="92" rx="10" fill="#174536"/>
+    <path d="M-11-22 20-2-11 18Z" fill="#87e5bc" stroke="#87e5bc" stroke-width="5"/>
+    <g stroke-linecap="round" stroke-width="5">
+      <path d="M-40 59H40" stroke="#bbd6cc"/>
+      <path d="M-40 59H11" stroke="#20916e"/>
+    </g>
+    <circle cx="11" cy="59" r="6" fill="#20916e"/>
+  </g>
+</svg>
