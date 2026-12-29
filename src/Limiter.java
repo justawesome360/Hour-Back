@@ -1,5 +1,6 @@
 package com.justawesome360.comingsoon;
 
+import java.util.Calendar;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
@@ -31,12 +32,53 @@ final class Limiter {
     long blockUntil;
     long pauseUntil;
 
+    String folder = "";
+    boolean allowRewards;
+    long focusUntil;
+    int dailyMinutes;
+    int resetMinute;
+    int rolloverLimit;
+    int weekdays;
+    int startMinute;
+    int endMinute;
+    int maxLaunches;
+    boolean hourly;
+    int penaltyMinutes;
+    int breakMinutes;
+    int delayMinutes;
+    int[] warningSeconds = new int[0];
+    boolean intentional;
+
+    long dayStart;
+    long dayEnd;
+    long dailyUsed;
+    long carried;
+    int strikes;
+    long launchEnd;
+    int launches;
+    long breakUntil;
+    long changeAt;
+    String change = "";
+    String changeDetails = "";
+
+    private long scheduledUntil;
+    private long scheduleMinute = Long.MIN_VALUE;
+    private long dailyUntil;
+    private long launchUntil;
+    private String warning;
+    private long intendedMillis;
+
     boolean paused(long now) {
         return enabled && pauseUntil > now;
     }
 
+    long end() {
+        return Math.max(Math.max(blockUntil, focusUntil), Math.max(breakUntil,
+            Math.max(scheduledUntil, Math.max(dailyUntil, launchUntil))));
+    }
+
     boolean blocked(long now) {
-        return enabled && !paused(now) && blockUntil > now;
+        return enabled && !paused(now) && end() > now;
     }
 
     boolean locked(long now) {
@@ -47,14 +89,168 @@ final class Limiter {
         return RECENTS.equals(foreground) ? countRecents : packages.contains(foreground);
     }
 
+    boolean accepts(String foreground, long now) {
+        return enabled && !paused(now) && !blocked(now) && packages.contains(foreground);
+    }
+
+    long dailyRemaining() {
+        return Math.max(0, dailyMinutes * MINUTE + carried - dailyUsed);
+    }
+
+    long remaining() {
+        long available = Math.max(0, allowanceMinutes * MINUTE - usedMillis);
+        if (dailyMinutes > 0) {
+            available = Math.min(available, dailyRemaining());
+        }
+        return intendedMillis > 0 ? Math.min(available, intendedMillis) : available;
+    }
+
+    // Calendar arithmetic keeps a local reset time across changes in daylight saving.
+    private static Calendar at(long now, int minute, int dayOffset) {
+        Calendar date = Calendar.getInstance();
+        date.setTimeInMillis(now);
+        date.add(Calendar.DATE, dayOffset);
+        date.set(Calendar.HOUR_OF_DAY, minute / 60);
+        date.set(Calendar.MINUTE, minute % 60);
+        date.set(Calendar.SECOND, 0);
+        date.set(Calendar.MILLISECOND, 0);
+        return date;
+    }
+
+    private long scheduleEnd(long now) {
+        Calendar start = at(now, startMinute, 0);
+        int day = start.getTimeInMillis() > now ? -1 : 0;
+        if (day == -1) {
+            start = at(now, startMinute, day);
+        }
+        int bit = 1 << (start.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY);
+        if ((weekdays & bit) == 0) {
+            return 0;
+        }
+        int endDay = day + (endMinute <= startMinute ? 1 : 0);
+        long until = at(now, endMinute, endDay).getTimeInMillis();
+        return until > now ? until : 0;
+    }
+
+    private void resetDay(long now) {
+        long oldEnd = dayEnd;
+        int offset = at(now, resetMinute, 0).getTimeInMillis() > now ? -1 : 0;
+        dayStart = at(now, resetMinute, offset).getTimeInMillis();
+        dayEnd = at(now, resetMinute, offset + 1).getTimeInMillis();
+        if (oldEnd > 0 && oldEnd <= now && dailyMinutes > 0) {
+            long unused = dailyRemaining();
+            // Account for any whole days with no activity, without looping over missed dates.
+            if (oldEnd < dayStart) {
+                long skipped = Math.max(1, Math.round((dayStart - oldEnd) / (double) (1440 * MINUTE)));
+                unused += Math.min(skipped, rolloverLimit) * dailyMinutes * MINUTE;
+            }
+            carried = Math.min(rolloverLimit * MINUTE, unused);
+        }
+        dailyUsed = 0;
+        strikes = 0;
+    }
+
+    // Refresh before checking blocks, even while no selected app is open.
+    boolean refresh(long now) {
+        boolean changed = false;
+        if (weekdays != 0 && scheduleMinute != now / MINUTE) {
+            scheduleMinute = now / MINUTE;
+            scheduledUntil = scheduleEnd(now);
+        } else if (weekdays == 0) {
+            scheduledUntil = 0;
+        }
+        if ((dailyMinutes > 0 || penaltyMinutes > 0 || (maxLaunches > 0 && !hourly))
+                && (dayEnd <= now || dayStart > now)) {
+            resetDay(now);
+            changed = true;
+        }
+        dailyUntil = dailyMinutes > 0 && dailyRemaining() == 0 ? dayEnd : 0;
+        if (maxLaunches > 0 && (launchEnd <= now || hourly && launchEnd - now > 60 * MINUTE)) {
+            if (hourly) {
+                Calendar hour = Calendar.getInstance();
+                hour.setTimeInMillis(now);
+                // Elapsed time avoids resolving the repeated 1 AM to the wrong
+                // side of a daylight-saving transition.
+                launchEnd = now + (60 - hour.get(Calendar.MINUTE)) * MINUTE
+                    - hour.get(Calendar.SECOND) * 1_000L - hour.get(Calendar.MILLISECOND);
+            } else {
+                launchEnd = dayEnd;
+            }
+            launches = 0;
+            changed = true;
+        }
+        launchUntil = maxLaunches > 0 && launches > maxLaunches ? launchEnd : 0;
+        return changed;
+    }
+
+    boolean opened(String foreground, long now) {
+        intendedMillis = 0;
+        boolean changed = refresh(now);
+        if (!enabled || paused(now) || !packages.contains(foreground)) {
+            return changed;
+        }
+        if (breakMinutes > 0 && breakUntil > now) {
+            breakUntil = now + breakMinutes * MINUTE;
+            return true;
+        }
+        if (blocked(now) || maxLaunches == 0) {
+            return changed;
+        }
+        launches++;
+        if (launches > maxLaunches) {
+            launchUntil = launchEnd;
+        }
+        return true;
+    }
+
+    void intend(int minutes) {
+        intendedMillis = minutes * MINUTE;
+    }
+
+    String takeWarning() {
+        String result = warning;
+        warning = null;
+        return result;
+    }
+
     boolean count(String foreground, long elapsed, long now) {
-        if (!enabled || paused(now) || blocked(now) || !tracks(foreground) || elapsed <= 0) {
+        if (!enabled || paused(now) || !tracks(foreground) || elapsed <= 0) {
             return false;
         }
-        usedMillis += elapsed;
-        if (usedMillis >= allowanceMinutes * MINUTE) {
+        refresh(now);
+        if (blocked(now)) {
+            return false;
+        }
+        long before = remaining();
+        long spent = Math.min(elapsed, before);
+        usedMillis += spent;
+        if (dailyMinutes > 0) {
+            dailyUsed += Math.min(spent, now - dayStart);
+            if (dailyRemaining() == 0) {
+                dailyUntil = dayEnd;
+            }
+        }
+        boolean intentExpired = intendedMillis > 0 && spent >= intendedMillis;
+        intendedMillis = Math.max(0, intendedMillis - spent);
+        if (usedMillis >= allowanceMinutes * MINUTE || intentExpired) {
             usedMillis = 0;
-            blockUntil = now + blockMinutes * MINUTE;
+            long duration = blockMinutes + (long) strikes * penaltyMinutes;
+            blockUntil = now + duration * MINUTE;
+            if (penaltyMinutes > 0) {
+                strikes++;
+            }
+            if (breakMinutes > 0) {
+                breakUntil = now + breakMinutes * MINUTE;
+            }
+        }
+        if (!blocked(now)) {
+            long after = remaining();
+            for (int seconds : warningSeconds) {
+                if (before > seconds * 1_000L && after <= seconds * 1_000L) {
+                    String duration = seconds % 60 == 0 ? (seconds / 60) + " min" : seconds + " sec";
+                    warning = title + " · " + duration + " left";
+                }
+            }
         }
         return true;
     }
@@ -64,8 +260,12 @@ final class Limiter {
             return false;
         }
         long nextPause = now + minutes * MINUTE;
-        if (blockUntil > now) {
-            blockUntil += nextPause - Math.max(now, pauseUntil);
+        long heldUntil = Math.max(now, pauseUntil);
+        if (blockUntil > heldUntil) {
+            blockUntil += nextPause - heldUntil;
+        }
+        if (breakUntil > heldUntil) {
+            breakUntil += nextPause - heldUntil;
         }
         pauseUntil = nextPause;
         return true;
@@ -84,5 +284,66 @@ final class Limiter {
         usedMillis = 0;
         blockUntil = 0;
         pauseUntil = 0;
+        breakUntil = 0;
+        intendedMillis = 0;
+        warning = null;
+    }
+
+    // An edit cannot reset usage just by changing a label, package or display option.
+    void inheritProgress(Limiter previous, long now) {
+        usedMillis = previous.usedMillis;
+        blockUntil = previous.blockUntil;
+        focusUntil = previous.focusUntil;
+        pauseUntil = previous.pauseUntil;
+        dailyUsed = previous.dailyUsed;
+        carried = Math.min(rolloverLimit * MINUTE, previous.carried);
+        dayStart = previous.dayStart;
+        dayEnd = previous.dayEnd;
+        strikes = previous.strikes;
+        launches = previous.launches;
+        launchEnd = previous.launchEnd;
+        breakUntil = breakMinutes == 0 ? 0 : previous.breakUntil;
+        if (previous.resetMinute != resetMinute || previous.hourly != hourly) {
+            if (previous.resetMinute != resetMinute) {
+                dayStart = dayEnd = 0;
+            }
+            launchEnd = 0;
+        }
+        scheduleMinute = Long.MIN_VALUE;
+        refresh(now);
+    }
+
+    private int scheduleLength() {
+        return endMinute - startMinute + (endMinute <= startMinute ? 1440 : 0);
+    }
+
+    // Compare actual intervals, including overnight schedules and the week boundary.
+    private boolean coversSchedule(Limiter old) {
+        if (old.weekdays == 0) return true;
+        for (int day = 0; day < 7; day++) {
+            if ((old.weekdays & (1 << day)) == 0) continue;
+            int cursor = day * 1440 + old.startMinute;
+            int end = cursor + old.scheduleLength();
+            for (int i = day - 1; i <= day + 1 && cursor < end; i++) {
+                if ((weekdays & (1 << ((i + 7) % 7))) == 0) continue;
+                int start = i * 1440 + startMinute;
+                if (start <= cursor) cursor = Math.max(cursor, start + scheduleLength());
+            }
+            if (cursor < end) return false;
+        }
+        return true;
+    }
+
+    boolean weakerThan(Limiter old) {
+        return allowanceMinutes > old.allowanceMinutes || blockMinutes < old.blockMinutes
+            || !packages.containsAll(old.packages) || (!countRecents && old.countRecents)
+            || (!blockHome && old.blockHome) || (allowRewards && !old.allowRewards)
+            || (lockMode != old.lockMode && (lockMode == LOCK_NONE || old.lockMode == LOCK_ALL))
+            || (old.dailyMinutes > 0 && (dailyMinutes == 0 || dailyMinutes > old.dailyMinutes))
+            || rolloverLimit > old.rolloverLimit || resetMinute != old.resetMinute
+            || (old.maxLaunches > 0 && (maxLaunches == 0 || maxLaunches > old.maxLaunches || hourly != old.hourly))
+            || !coversSchedule(old)
+            || penaltyMinutes < old.penaltyMinutes || breakMinutes < old.breakMinutes
+            || delayMinutes < old.delayMinutes || (!intentional && old.intentional);
     }
 }

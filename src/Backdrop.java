@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
@@ -25,17 +26,83 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import java.util.Random;
+import android.text.TextUtils;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 final class Backdrop {
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
-    private static final LruCache<String, Bitmap> CACHE = new LruCache<>(2);
+    private static final class Rendered {
+        static final LruCache<String, Bitmap> CACHE = new LruCache<>(2);
+    }
     private static final String PHOTO = "photo";
     private static final String BLUR = "blur";
     private static final String BOKEH = "bokeh";
 
+    private static final Random RANDOM = new Random();
+
     private Backdrop() {}
+
+    // A single photo ID remains valid. New choices use background|photo,photo.
+    static String background(String ids) {
+        int separator = ids.indexOf('|');
+        return separator < 0 ? "" : ids.substring(0, separator);
+    }
+
+    static List<String> choices(String ids) {
+        String photos = ids.substring(ids.indexOf('|') + 1);
+        ArrayList<String> names = new ArrayList<>();
+        for (String id : photos.split(",")) {
+            if (!id.isEmpty()) {
+                names.add(id);
+            }
+        }
+        return names;
+    }
+
+    static Set<String> files(String ids) {
+        Set<String> names = new LinkedHashSet<>(choices(ids));
+        String background = background(ids);
+        if (!background.isEmpty()) {
+            names.add(background);
+        }
+        return names;
+    }
+
+    static String randomImage(String ids) {
+        List<String> photos = choices(ids);
+        return photos.isEmpty() ? "" : photos.get(RANDOM.nextInt(photos.size()));
+    }
+
+    static String randomMessage(String text) {
+        ArrayList<String> messages = new ArrayList<>();
+        for (String line : text.split("\n")) {
+            if (!line.trim().isEmpty()) {
+                messages.add(line.trim());
+            }
+        }
+        return messages.isEmpty() ? "" : messages.get(RANDOM.nextInt(messages.size()));
+    }
+
+    // Files are immutable. delete() garbage-collects only unreferenced photos.
+    static String copy(Context context, String ids) {
+        return ids;
+    }
+
+    static void applyPopup(View view, String ids) {
+        String photo = background(ids);
+        if (photo.isEmpty()) {
+            apply(view);
+        } else {
+            SharedPreferences prefs = settings(view.getContext());
+            draw(view, photo, prefs.getInt(BLUR, 0), prefs.getBoolean(BOKEH, false));
+        }
+    }
 
     private static SharedPreferences settings(Context context) {
         return context.getSharedPreferences("appearance", Context.MODE_PRIVATE);
@@ -75,7 +142,7 @@ final class Backdrop {
             existing.cancelled = true;
         }
         Wallpaper next = new Wallpaper(key, existing == null ? previous : existing.base);
-        next.bitmap = CACHE.get(key);
+        next.bitmap = Rendered.CACHE.get(key);
         view.setBackground(next);
         if (next.bitmap != null) {
             return;
@@ -89,13 +156,13 @@ final class Backdrop {
             if (next.cancelled) {
                 return;
             }
-            Bitmap bitmap = CACHE.get(key);
+            Bitmap bitmap = Rendered.CACHE.get(key);
             if (bitmap == null) {
                 bitmap = Photos.render(context, id, strength, bokeh);
                 if (bitmap == null || next.cancelled) {
                     return;
                 }
-                CACHE.put(key, bitmap);
+                Rendered.CACHE.put(key, bitmap);
             }
             Bitmap result = bitmap;
             view.post(() -> {
@@ -135,7 +202,7 @@ final class Backdrop {
             int dy = (int) ((height - bounds.height() / scale) / 2);
             crop.set(dx, dy, width - dx, height - dy);
             canvas.drawBitmap(bitmap, crop, bounds, paint);
-            tint.setColor(0xb0101815);
+            tint.setColor(Ui.BACKGROUND & 0xb0ffffff);
             canvas.drawRect(bounds, tint);
         }
 
@@ -153,7 +220,10 @@ final class Backdrop {
         if (!id.isEmpty()) {
             Context app = context.getApplicationContext();
             WORKER.execute(() -> {
-                Bitmap bitmap = Photos.render(app, id, 0, false);
+                // A picker can display seven photos simultaneously. Bound each decoded thumbnail.
+                BitmapFactory.Options thumbnail = new BitmapFactory.Options();
+                thumbnail.inSampleSize = 2;
+                Bitmap bitmap = BitmapFactory.decodeFile(app.getFileStreamPath(id).getPath(), thumbnail);
                 image.post(() -> image.setImageBitmap(bitmap));
             });
         }
@@ -161,8 +231,19 @@ final class Backdrop {
     }
 
     static void delete(Context context, String id) {
-        if (id != null && id.startsWith("photo-") && !id.contains("/")) {
-            context.deleteFile(id);
+        if (id == null || id.isEmpty()) {
+            return;
+        }
+        Set<String> obsolete = files(id);
+        obsolete.remove(settings(context).getString(PHOTO, ""));
+        for (Limiter limiter : Store.get(context).limiters.values()) {
+            obsolete.removeAll(files(limiter.image));
+            obsolete.removeAll(files(LimitOptions.pendingImage(limiter)));
+        }
+        for (String photo : obsolete) {
+            if (photo.matches("photo-[0-9a-f-]{36}[.]jpg")) {
+                context.deleteFile(photo);
+            }
         }
     }
 
@@ -336,62 +417,86 @@ final class Backdrop {
 
     static final class Selection {
         private final Picker picker;
-        private final String original;
+        private final Set<String> original;
         private final LinearLayout preview;
+        private final List<String> pool;
         private final Button choose;
-        private final Button remove;
-        private String selected;
+        private final Button wallpaper;
+        private String backdrop;
         private boolean loading;
         private boolean closed;
         private boolean saved;
 
-        private Selection(Picker picker, LinearLayout form, String original) {
+        private Selection(Picker picker, LinearLayout form, String ids) {
             this.picker = picker;
-            this.original = original == null ? "" : original;
-            selected = this.original;
+            original = files(ids);
+            pool = choices(ids);
+            backdrop = background(ids);
             preview = Ui.column(picker.activity);
             Ui.add(form, preview, 4);
-            choose = Ui.button(picker.activity, "Choose popup image", () -> {
-                loading = true;
-                chooseState();
-                picker.pick(id -> {
-                    loading = false;
-                    if (closed) {
-                        delete(picker.activity, id);
-                    } else if (!id.isEmpty()) {
-                        replace(id);
-                    } else {
-                        chooseState();
-                    }
-                });
-            });
-            remove = Ui.button(picker.activity, "Remove popup image", () -> replace(""));
+            choose = Ui.button(picker.activity, "Add popup image", () -> pick(false));
+            wallpaper = Ui.button(picker.activity, "Choose blocker background", () -> pick(true));
             Ui.add(form, choose, 0);
-            Ui.add(form, remove, 0);
-            showImage();
+            Ui.add(form, wallpaper, 0);
+            refresh();
         }
 
-        private void replace(String id) {
-            if (!selected.equals(original)) {
-                delete(picker.activity, selected);
+        private void pick(boolean isBackground) {
+            loading = true;
+            buttons();
+            picker.pick(id -> {
+                loading = false;
+                if (closed) {
+                    delete(picker.activity, id);
+                    return;
+                }
+                if (!id.isEmpty()) {
+                    if (isBackground) {
+                        discard(backdrop);
+                        backdrop = id;
+                    } else {
+                        pool.add(id);
+                    }
+                }
+                refresh();
+            });
+        }
+
+        private void discard(String id) {
+            if (!original.contains(id)) {
+                delete(picker.activity, id);
             }
-            selected = id;
-            showImage();
         }
 
-        private void showImage() {
+        private void refresh() {
             preview.removeAllViews();
-            if (!selected.isEmpty()) {
-                Ui.add(preview, image(picker.activity, selected), 0);
+            if (!backdrop.isEmpty()) {
+                Ui.add(preview, image(picker.activity, backdrop), 6);
+                Ui.add(preview, Ui.button(picker.activity, "Use app background", () -> {
+                    discard(backdrop);
+                    backdrop = "";
+                    refresh();
+                }), 0);
             }
-            chooseState();
+            if (pool.size() > 1) {
+                Ui.add(preview, Ui.label(picker.activity, "A random image appears each time.", 14, Ui.MUTED, false), 8);
+            }
+            for (String name : pool) {
+                Ui.add(preview, image(picker.activity, name), 8);
+                Ui.add(preview, Ui.button(picker.activity, "Remove popup image", () -> {
+                    pool.remove(name);
+                    discard(name);
+                    refresh();
+                }), 0);
+            }
+            buttons();
         }
 
-        private void chooseState() {
-            choose.setEnabled(!loading);
-            choose.setText(loading ? "Loading image…" : selected.isEmpty() ? "Choose popup image" : "Change popup image");
-            remove.setEnabled(!loading);
-            remove.setVisibility(selected.isEmpty() ? View.GONE : View.VISIBLE);
+        private void buttons() {
+            choose.setEnabled(!loading && pool.size() < 6);
+            choose.setText(loading ? "Loading image…" : "Add popup image (" + pool.size() + "/6)");
+            wallpaper.setEnabled(!loading);
+            wallpaper.setText(backdrop.isEmpty() ? "Choose blocker background" : "Change blocker background");
         }
 
         boolean ready() {
@@ -400,13 +505,16 @@ final class Backdrop {
 
         String id() {
             saved = true;
-            return selected;
+            return (backdrop.isEmpty() ? "" : backdrop + "|") + TextUtils.join(",", pool);
         }
 
         void close() {
             closed = true;
-            if (!saved && !original.equals(selected)) {
-                delete(picker.activity, selected);
+            if (!saved) {
+                discard(backdrop);
+                for (String name : pool) {
+                    discard(name);
+                }
             }
         }
     }

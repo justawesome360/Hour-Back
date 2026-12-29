@@ -1,0 +1,168 @@
+package com.justawesome360.comingsoon;
+
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.os.PowerManager;
+import android.provider.Settings;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Toast;
+
+final class SettingsExtras {
+    private SettingsExtras() {}
+
+    static void init(Context context) {
+        Ui.init(context);
+    }
+
+    static void add(MainActivity activity, LinearLayout parent, Runnable render) {
+        LinearLayout looks = section(parent, "Appearance");
+        change(looks, "Theme, colors and sizing", () -> Appearance.show(activity));
+        change(looks, "Import a font · TTF or OTF", () -> LocalFont.choose(activity));
+        change(looks, "Arrange popup buttons", () -> Appearance.arrange(activity));
+        LinearLayout data = section(parent, "Local backups");
+        boolean enabled = Ui.preferences(activity).getBoolean("auto_backup", true);
+        CheckBox automatic = Forms.check(data, "Back up when leaving Hour Back", enabled);
+        automatic.setEnabled(!Store.get(activity).allLocked());
+        automatic.setOnCheckedChangeListener((button, checked) -> {
+            if (!Store.get(activity).allLocked()) {
+                Ui.preferences(activity).edit().putBoolean("auto_backup", checked).apply();
+                if (checked) {
+                    backup(activity);
+                }
+            }
+        });
+        Ui.add(data, Ui.label(activity, "The last three changed backups stay on this device. Export before uninstalling. Exported ZIPs include your photos and reminders. They are unencrypted, so keep them private.",
+            14, Ui.MUTED, false), 4);
+        Ui.add(data, Ui.button(activity, "Export settings", () -> Backups.choose(activity, true)), 6);
+        change(data, "Import settings", () -> Backups.choose(activity, false));
+        change(data, "Restore local backup", () -> Backups.list(activity));
+
+        LinearLayout about = section(parent, "Hour Back 2.0.0");
+        Ui.add(about, Ui.button(activity, "Permission diagnostics", () -> diagnostics(activity)), 4);
+        Ui.add(about, Ui.button(activity, "What’s new", () -> {
+            String notes = "2.0.0\nCustom themes, blocker previews, more flexible limits, alarms and earned time. " +
+                "Export your settings or restore an automatic backup.\n\n" +
+                "1.2.0\nBlocker menus, a shortcut launcher, lock-screen alerts, photo backgrounds and timed emergency unlock.\n\n" +
+                "1.1.0\nApp limits, reminders and alarms.\n\n1.0.1\nThe original coming soon button.";
+            AlertDialog dialog = new AlertDialog.Builder(activity).setTitle("What’s new").setMessage(notes)
+                .setPositiveButton("Close", null).show();
+            Backdrop.style(dialog);
+        }), 0);
+        Ui.add(about, Ui.button(activity, "Check for updates on GitHub", () -> open(activity,
+            new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/justawesome360/Hour-Back/releases/latest")))), 0);
+    }
+
+    static boolean result(MainActivity activity, int request, int result, Intent data) {
+        return LocalFont.result(activity, request, result, data) || Backups.result(activity, request, result, data);
+    }
+
+    static void backup(Context context) {
+        if (Ui.preferences(context).getBoolean("auto_backup", true)) {
+            Backups.automatic(context.getApplicationContext());
+        }
+    }
+
+    private static LinearLayout section(LinearLayout parent, String title) {
+        LinearLayout card = Ui.card(parent.getContext());
+        Ui.add(card, Ui.label(parent.getContext(), title, 18, Ui.TEXT, true), 0);
+        Ui.add(parent, card, 12);
+        return card;
+    }
+
+    private static void change(LinearLayout parent, String label, Runnable action) {
+        Context context = parent.getContext();
+        Button button = Ui.button(context, label, () -> {
+            if (!Store.get(context).allLocked()) {
+                action.run();
+            }
+        });
+        button.setEnabled(!Store.get(context).allLocked());
+        Ui.add(parent, button, 4);
+    }
+
+    interface OnSave {
+        void save(AlertDialog dialog);
+    }
+
+    static void form(MainActivity activity, String title, LinearLayout content, OnSave save) {
+        ScrollView area = wrap(activity, content);
+        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle(title).setView(area)
+            .setNegativeButton("Cancel", null).setPositiveButton("Save", null).show();
+        Backdrop.style(dialog);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            if (Store.get(activity).allLocked()) {
+                dialog.dismiss();
+                Toast.makeText(activity, "Changes are locked during this block.", Toast.LENGTH_SHORT).show();
+            } else {
+                save.save(dialog);
+            }
+        });
+    }
+
+    private static ScrollView wrap(Context context, LinearLayout content) {
+        ScrollView area = new ScrollView(context);
+        int gap = Ui.dp(context, 18);
+        content.setPadding(gap, gap, gap, gap);
+        area.addView(content);
+        return area;
+    }
+
+    private static void diagnostics(MainActivity activity) {
+        LinearLayout items = Ui.column(activity);
+        Uri app = Uri.fromParts("package", activity.getPackageName(), null);
+        Runnable appInfo = () -> open(activity, new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app));
+        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle("Permission diagnostics")
+            .setView(wrap(activity, items)).setPositiveButton("Close", null).create();
+        check(items, dialog, "App limiter", LimiterService.connected,
+            () -> open(activity, new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        android.view.accessibility.AccessibilityManager manager =
+            activity.getSystemService(android.view.accessibility.AccessibilityManager.class);
+        boolean website = false;
+        for (android.accessibilityservice.AccessibilityServiceInfo info : manager.getEnabledAccessibilityServiceList(
+                android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK)) {
+            if (info.getResolveInfo() != null && info.getResolveInfo().serviceInfo != null
+                && SiteService.class.getName().equals(info.getResolveInfo().serviceInfo.name)) website = true;
+        }
+        check(items, dialog, "Optional website filter", website,
+            () -> open(activity, new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        check(items, dialog, "Notifications", Alerts.notificationsAllowed(activity), appInfo);
+        if (Build.VERSION.SDK_INT >= 26) {
+            check(items, dialog, "High-priority alerts", Alerts.channelCanPopUp(activity), () -> Alerts.openAlertChannel(activity));
+        }
+        if (Build.VERSION.SDK_INT >= 31) {
+            check(items, dialog, "Exact alarms", Alerts.exactAllowed(activity),
+                () -> open(activity, new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, app)));
+        }
+        check(items, dialog, "Display over other apps", Settings.canDrawOverlays(activity),
+            () -> open(activity, new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, app)));
+        if (Build.VERSION.SDK_INT >= 34) {
+            check(items, dialog, "Full-screen alerts", Alerts.fullScreenAllowed(activity), () -> Alerts.requestFullScreen(activity));
+        }
+        check(items, dialog, "Unrestricted battery use",
+            activity.getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(activity.getPackageName()), appInfo);
+        dialog.show();
+        Backdrop.style(dialog);
+    }
+
+    private static void check(LinearLayout items, AlertDialog dialog, String name, boolean granted, Runnable open) {
+        Ui.add(items, Ui.button(items.getContext(), name + (granted ? " · On" : " · Off"), () -> {
+            dialog.dismiss();
+            open.run();
+        }), 3);
+    }
+
+    private static void open(MainActivity activity, Intent intent) {
+        try {
+            activity.startActivity(intent);
+        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            Toast.makeText(activity, "This action is unavailable on this device.", Toast.LENGTH_SHORT).show();
+        }
+    }
+}

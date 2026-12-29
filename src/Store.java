@@ -13,7 +13,8 @@ import java.util.Set;
 
 final class Store {
     private static Store instance;
-    private final SharedPreferences preferences;
+    final Context context;
+    final SharedPreferences preferences;
     final Map<String, Limiter> limiters = new LinkedHashMap<>();
     final Map<Integer, Signal> signals = new LinkedHashMap<>();
     private int nextId;
@@ -35,7 +36,15 @@ final class Store {
     }
 
     private Store(Context context) {
+        this.context = context;
         preferences = context.getSharedPreferences("hour_back", Context.MODE_PRIVATE);
+        reload();
+    }
+
+    void reload() {
+        limiters.clear();
+        signals.clear();
+        defaultApps.clear();
         nextId = preferences.getInt("next_signal_id", 1);
         showAllOnLockScreen = preferences.getBoolean("lock_screen_alerts", false);
         wakeForAll = preferences.getBoolean("wake_screen", false);
@@ -48,7 +57,7 @@ final class Store {
         restoreSignals(array("signals"));
     }
 
-    private void readPackages(JSONArray packages, Set<String> target) {
+    private static void readPackages(JSONArray packages, Set<String> target) {
         if (packages != null) {
             for (int i = 0; i < packages.length(); i++) {
                 target.add(packages.optString(i));
@@ -67,8 +76,27 @@ final class Store {
             .apply();
     }
 
+    void refresh(long now) {
+        Profiles.sync(context, false);
+        LimitOptions.applyDue(this, now);
+        boolean changed = false;
+        for (Limiter r : limiters.values()) changed |= r.refresh(now);
+        if (changed) saveLimiters();
+    }
+
     boolean unlocked(long now) {
         return unlockUntil > now;
+    }
+
+    boolean passActive(long now) {
+        return preferences.getLong("passUntil", 0) > now;
+    }
+
+    boolean bypass(Limiter limiter, String pkg, long now) {
+        if (unlocked(now)) return true;
+        if (passActive(now) && (limiter.id.equals(preferences.getString("passRule", ""))
+                || (pkg != null && pkg.equals(preferences.getString("passPkg", ""))))) return true;
+        return Rewards.permits(context, limiter, pkg, now);
     }
 
     boolean locked(Limiter target) {
@@ -89,7 +117,9 @@ final class Store {
 
     boolean toggle(Limiter limiter) {
         long now = System.currentTimeMillis();
-        if (locked(limiter) || !limiter.setEnabled(!limiter.enabled, now, unlocked(now))) {
+        if (locked(limiter)) return false;
+        if (limiter.enabled && LimitOptions.deferDisable(this, limiter, now)) return false;
+        if (!limiter.setEnabled(!limiter.enabled, now, unlocked(now))) {
             return false;
         }
         saveLimiters();
@@ -111,25 +141,42 @@ final class Store {
             if (item == null || !item.has("id")) {
                 continue;
             }
-            Limiter limiter = new Limiter();
-            limiter.id = item.optString("id");
-            limiter.title = item.optString("title");
-            readPackages(item.optJSONArray("packages"), limiter.packages);
-            readPackages(item.optJSONArray("shortcuts"), limiter.shortcuts);
-            limiter.launcher = item.optInt("launcher", Limiter.LAUNCHER_OFF);
-            limiter.countRecents = item.optBoolean("recents");
-            limiter.blockHome = item.optBoolean("home");
-            limiter.message = item.optString("message", "");
-            limiter.image = item.optString("image", "");
-            limiter.allowanceMinutes = item.optInt("allowance", 20);
-            limiter.blockMinutes = item.optInt("block", 10);
-            int previousMode = item.optBoolean("strict") ? Limiter.LOCK_THIS : Limiter.LOCK_NONE;
-            limiter.lockMode = item.optInt("lock_mode", previousMode);
-            limiter.enabled = item.optBoolean("enabled", true);
-            limiter.usedMillis = item.optLong("used");
-            limiter.blockUntil = item.optLong("blocked");
-            limiter.pauseUntil = item.optLong("paused");
+            Limiter limiter = importLimiter(item);
             limiters.put(limiter.id, limiter);
+        }
+    }
+
+    static Limiter importLimiter(JSONObject item) {
+        Limiter limiter = new Limiter();
+        limiter.id = item.optString("id");
+        limiter.title = item.optString("title");
+        readPackages(item.optJSONArray("packages"), limiter.packages);
+        readPackages(item.optJSONArray("shortcuts"), limiter.shortcuts);
+        limiter.launcher = item.optInt("launcher", Limiter.LAUNCHER_OFF);
+        limiter.countRecents = item.optBoolean("recents");
+        limiter.blockHome = item.optBoolean("home");
+        limiter.message = item.optString("message", "");
+        limiter.image = item.optString("image", "");
+        limiter.allowanceMinutes = item.optInt("allowance", 20);
+        limiter.blockMinutes = item.optInt("block", 10);
+        int previousMode = item.optBoolean("strict") ? Limiter.LOCK_THIS : Limiter.LOCK_NONE;
+        limiter.lockMode = item.optInt("lock_mode", previousMode);
+        limiter.enabled = item.optBoolean("enabled", true);
+        limiter.usedMillis = item.optLong("used");
+        limiter.blockUntil = item.optLong("blocked");
+        limiter.pauseUntil = item.optLong("paused");
+        limiter.folder = item.optString("folder", "");
+        limiter.allowRewards = item.optBoolean("allowRewards");
+        limiter.focusUntil = item.optLong("focusUntil");
+        LimitOptions.restore(limiter, item);
+        return limiter;
+    }
+
+    static Limiter copy(Limiter rule) {
+        try {
+            return importLimiter(exportLimiter(rule));
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
         }
     }
 
@@ -139,21 +186,7 @@ final class Store {
             if (item == null || !item.has("id")) {
                 continue;
             }
-            Signal signal = new Signal();
-            signal.id = item.optInt("id");
-            signal.title = item.optString("title");
-            signal.alarm = item.optBoolean("alarm");
-            signal.dueAt = item.optLong("due");
-            signal.notification = item.optBoolean("notification", true);
-            signal.popup = item.optBoolean("popup");
-            signal.looping = item.optBoolean("looping");
-            signal.showOnLockScreen = item.optBoolean("lock_screen");
-            signal.wakeScreen = item.optBoolean("wake_screen");
-            signal.snoozeMinutes = item.optInt("snooze", 5);
-            signal.confirmSeconds = item.optInt("confirm_seconds", 3);
-            signal.state = item.optInt("state");
-            signal.quiet = item.optBoolean("quiet");
-            signal.confirmAt = item.optLong("confirm_at");
+            Signal signal = Signal.fromJson(item);
             signals.put(signal.id, signal);
         }
     }
@@ -162,20 +195,27 @@ final class Store {
         return nextId++;
     }
 
+    static JSONObject exportLimiter(Limiter limiter) throws JSONException {
+        JSONObject item = new JSONObject();
+        item.put("id", limiter.id).put("title", limiter.title)
+            .put("packages", new JSONArray(limiter.packages))
+            .put("allowance", limiter.allowanceMinutes).put("block", limiter.blockMinutes)
+            .put("lock_mode", limiter.lockMode).put("enabled", limiter.enabled)
+            .put("launcher", limiter.launcher).put("shortcuts", new JSONArray(limiter.shortcuts))
+            .put("recents", limiter.countRecents).put("home", limiter.blockHome)
+            .put("message", limiter.message).put("image", limiter.image)
+            .put("used", limiter.usedMillis).put("blocked", limiter.blockUntil).put("paused", limiter.pauseUntil);
+        item.put("folder",limiter.folder).put("allowRewards",limiter.allowRewards)
+            .put("focusUntil",limiter.focusUntil);
+        LimitOptions.write(limiter, item);
+        return item;
+    }
+
     void saveLimiters() {
         JSONArray data = new JSONArray();
         try {
             for (Limiter limiter : limiters.values()) {
-                JSONObject item = new JSONObject();
-                item.put("id", limiter.id).put("title", limiter.title)
-                    .put("packages", new JSONArray(limiter.packages))
-                    .put("allowance", limiter.allowanceMinutes).put("block", limiter.blockMinutes)
-                    .put("lock_mode", limiter.lockMode).put("enabled", limiter.enabled)
-                    .put("launcher", limiter.launcher).put("shortcuts", new JSONArray(limiter.shortcuts))
-                    .put("recents", limiter.countRecents).put("home", limiter.blockHome)
-                    .put("message", limiter.message).put("image", limiter.image)
-                    .put("used", limiter.usedMillis).put("blocked", limiter.blockUntil).put("paused", limiter.pauseUntil);
-                data.put(item);
+                data.put(exportLimiter(limiter));
             }
         } catch (JSONException error) {
             throw new IllegalStateException(error);
@@ -187,14 +227,7 @@ final class Store {
         JSONArray data = new JSONArray();
         try {
             for (Signal signal : signals.values()) {
-                JSONObject item = new JSONObject();
-                item.put("id", signal.id).put("title", signal.title)
-                    .put("alarm", signal.alarm).put("due", signal.dueAt)
-                    .put("notification", signal.notification).put("popup", signal.popup).put("looping", signal.looping)
-                    .put("lock_screen", signal.showOnLockScreen).put("wake_screen", signal.wakeScreen)
-                    .put("snooze", signal.snoozeMinutes).put("confirm_seconds", signal.confirmSeconds)
-                    .put("state", signal.state).put("quiet", signal.quiet).put("confirm_at", signal.confirmAt);
-                data.put(item);
+                data.put(signal.toJson());
             }
         } catch (JSONException error) {
             throw new IllegalStateException(error);

@@ -16,6 +16,9 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.Vibrator;
+import android.os.VibrationEffect;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.ContextThemeWrapper;
 import android.view.Gravity;
@@ -53,7 +56,9 @@ public final class AlertService extends Service {
     private int chimeId;
     private int foregroundTypes;
     private boolean foreground;
-    private boolean soundAttempted;
+    private Signal playing;
+    private long startedAt;
+    private Vibrator vibrator;
 
     static void start(Context context, int chimeId) {
         Intent intent = new Intent(context, AlertService.class).putExtra(CHIME, chimeId);
@@ -81,7 +86,7 @@ public final class AlertService extends Service {
             return;
         }
         for (Signal signal : Store.get(context).signals.values()) {
-            if (signal.ringing() || (signal.popup && signal.state != Signal.WAITING && !signal.quiet)) {
+            if (signal.ringing() || (signal.popupNow() && signal.state != Signal.WAITING && !signal.quiet)) {
                 start(context, 0);
                 return;
             }
@@ -95,6 +100,8 @@ public final class AlertService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        SettingsExtras.init(this);
+        vibrator = getSystemService(Vibrator.class);
         store = Store.get(this);
         windowManager = getSystemService(WindowManager.class);
         instance = this;
@@ -129,15 +136,16 @@ public final class AlertService extends Service {
 
     private void refresh() {
         handler.removeCallbacks(update);
-        boolean ring = false;
+        Signal ringing = null;
         Signal popup = null;
         for (Signal signal : store.signals.values()) {
-            ring |= signal.ringing();
-            if (popup == null && signal.popup && (signal.state == Signal.CONFIRMING
+            if (ringing == null && signal.ringing()) ringing = signal;
+            if (popup == null && !signal.early && signal.popupNow() && (signal.state == Signal.CONFIRMING
                 || (signal.state == Signal.FIRED && !signal.quiet))) {
                 popup = signal;
             }
         }
+        boolean ring = ringing != null;
         Signal chime = store.signals.get(chimeId);
         if (chime == null || chime.quiet || chime.state != Signal.FIRED || ring) {
             stopChime();
@@ -151,15 +159,19 @@ public final class AlertService extends Service {
             }
             promote(types == 0 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK : types);
         }
-        if (ring && !soundAttempted) {
-            startAlarm();
-        } else if (!ring) {
+        if (playing != ringing) {
             stopAlarm();
+            if (ring) startAlarm(ringing);
+        }
+        if (player != null && startedAt != 0 && playing.fadeSeconds > 0) {
+            float elapsed = SystemClock.elapsedRealtime() - startedAt;
+            float volume = Math.min(1f, .06f + .94f * elapsed / (playing.fadeSeconds * 1000f));
+            player.setVolume(volume, volume);
         }
         if (chimeId != 0 && tone == null) {
             startChime();
         }
-        boolean canShow = keepPopup && !EmergencyActivity.visible && !AlertActivity.visible
+        boolean canShow = keepPopup && !AlertSetupActivity.busy() && !EmergencyActivity.visible && !AlertActivity.visible
             && !MainActivity.showing(popup) && Alerts.overlayAvailable(this);
         updatePopup(canShow ? popup : null);
         if (sound || keepPopup) {
@@ -175,14 +187,29 @@ public final class AlertService extends Service {
         }
     }
 
-    private void startAlarm() {
-        soundAttempted = true;
+    @SuppressWarnings("deprecation")
+    private void startAlarm(Signal signal) {
+        playing = signal;
+        long[] pattern = AlertSchedule.pattern(signal.vibration);
+        if (pattern != null && vibrator != null && vibrator.hasVibrator()) {
+            try {
+                AudioAttributes alarm = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build();
+                if (Build.VERSION.SDK_INT >= 26) {
+                    vibrator.vibrate(VibrationEffect.createWaveform(pattern, 0), alarm);
+                } else {
+                    vibrator.vibrate(pattern, 0, alarm);
+                }
+            } catch (RuntimeException unavailable) {
+                Log.w("HourBack", "Vibration unavailable", unavailable);
+            }
+        }
         try {
             player = new MediaPlayer();
             player.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
             player.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
-            Uri uri = RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM);
+            Uri uri = signal.sound.startsWith("content://") ? Uri.parse(signal.sound)
+                : RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM);
             if (uri == null) {
                 uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
             }
@@ -190,6 +217,8 @@ public final class AlertService extends Service {
             player.setLooping(true);
             player.setOnPreparedListener(ready -> {
                 if (player == ready) {
+                    startedAt = SystemClock.elapsedRealtime();
+                    if (signal.fadeSeconds > 0) ready.setVolume(.06f, .06f);
                     ready.start();
                 }
             });
@@ -220,7 +249,15 @@ public final class AlertService extends Service {
     }
 
     private void stopAlarm() {
-        soundAttempted = false;
+        if (playing != null && !playing.vibration.isEmpty() && vibrator != null) {
+            try {
+                vibrator.cancel();
+            } catch (SecurityException unavailable) {
+                Log.w("HourBack", "Could not stop vibration", unavailable);
+            }
+        }
+        playing = null;
+        startedAt = 0;
         handler.removeCallbacks(repeatAlarmTone);
         if (alarmTone != null) {
             alarmTone.release();
@@ -267,11 +304,14 @@ public final class AlertService extends Service {
         }
         removePopup();
         if (signal != null) {
-            Context themed = new ContextThemeWrapper(this, R.style.HourBackTheme);
+            Context themed = new ContextThemeWrapper(this, Ui.theme());
             panel = new AlertPanel(themed, signal, this::refresh, true);
             overlay = new ScrollView(themed);
+            Backdrop.apply(overlay);
+            overlay.setAlpha(1 - Ui.preferences(this).getInt("transparency", 0) / 100f);
             overlay.addView(panel.view);
-            int width = Math.min(Ui.dp(this, 420), getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 32));
+            int width = Math.min(Ui.dp(this, 640), getResources().getDisplayMetrics().widthPixels
+                * Ui.preferences(this).getInt("popup_width", 92) / 100);
             int type = Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                 : WindowManager.LayoutParams.TYPE_PHONE;
             WindowManager.LayoutParams params = new WindowManager.LayoutParams(width, -2, type,

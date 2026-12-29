@@ -19,20 +19,10 @@ public final class AlertReceiver extends BroadcastReceiver {
             return;
         }
         if (Alerts.DUE.equals(action)) {
-            if (signal.state != Signal.WAITING) {
-                return;
-            }
-            if (signal.dueAt > System.currentTimeMillis()) {
-                Alerts.schedule(context, signal);
-                return;
-            }
-            signal.fire();
-            store.saveSignals();
-            Alerts.onDue(context, signal);
-            AlertService.start(context, signal.looping ? 0 : signal.id);
+            Alerts.due(context, signal);
         } else if (Alerts.SNOOZE.equals(action)) {
             Alerts.snooze(context, signal, signal.snoozeMinutes);
-        } else {
+        } else if (signal.ready() && signal.challenge == 0) {
             signal.startCompletion(System.currentTimeMillis());
             store.saveSignals();
             Alerts.changed(context);

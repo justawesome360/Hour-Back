@@ -44,6 +44,7 @@ public final class LimiterService extends AccessibilityService {
         @Override
         public void run() {
             if (interactive()) {
+                TimeWidget.update(LimiterService.this, false);
                 enforce(sample());
             } else {
                 popup.close();
@@ -83,6 +84,7 @@ public final class LimiterService extends AccessibilityService {
             }
             if (Intent.ACTION_SCREEN_OFF.equals(action)) {
                 sample();
+                IntentPrompt.close();
                 pendingBlock = null;
                 beforeLock = foreground;
                 foreground = null;
@@ -99,7 +101,9 @@ public final class LimiterService extends AccessibilityService {
 
     @Override
     protected void onServiceConnected() {
+        SettingsExtras.init(this);
         store = Store.get(this);
+        store.refresh(System.currentTimeMillis());
         if (popup != null) {
             popup.close();
         }
@@ -145,6 +149,17 @@ public final class LimiterService extends AccessibilityService {
         boolean changed = !next.equals(foreground);
         foreground = next;
         if (changed) {
+            IntentPrompt.close();
+            long now = System.currentTimeMillis();
+            boolean modified = false;
+            for (Limiter rule : store.limiters.values()) {
+                if (!store.bypass(rule,next,now)) modified |= rule.opened(next,now);
+            }
+            if (modified) store.saveLimiters();
+            if (!next.startsWith(":")) {
+                Stats.usage(this,next,0,true);
+                Alerts.onApp(this,next,0,true);
+            }
             reminded = false;
             // A launcher can announce its own activity briefly while switching to Overview.
             handler.removeCallbacks(checkHome);
@@ -157,11 +172,25 @@ public final class LimiterService extends AccessibilityService {
             }
         }
         enforce(activated);
+        if (changed && next.equals(foreground) && !screens.protectedApp(next) && blocking(System.currentTimeMillis()) == null) {
+            long now = System.currentTimeMillis();
+            for (Limiter rule : store.limiters.values()) {
+                if (rule.intentional && rule.accepts(next,now) && !store.bypass(rule,next,now)) {
+                    IntentPrompt.show(this,next,rule,()->performGlobalAction(GLOBAL_ACTION_HOME));
+                    break;
+                }
+            }
+        }
     }
 
     private Limiter blocking(long now) {
-        return FocusPolicy.blocking(store.limiters.values(), foreground, ScreenContext.HOME.equals(foreground),
-            now, store.unlockUntil);
+        if (foreground == null || Limiter.RECENTS.equals(foreground) || store.unlocked(now)) return null;
+        boolean home = ScreenContext.HOME.equals(foreground);
+        for (Limiter rule : store.limiters.values()) {
+            if (rule.blocked(now) && (home ? rule.blockHome : rule.packages.contains(foreground))
+                    && !store.bypass(rule,foreground,now)) return rule;
+        }
+        return null;
     }
 
     // Return the first new block from this sample only, while updating every matching rule.
@@ -170,16 +199,24 @@ public final class LimiterService extends AccessibilityService {
         long elapsed = realtime - sampledAt;
         sampledAt = realtime;
         long now = System.currentTimeMillis();
-        if (foreground == null || elapsed <= 0 || store.unlocked(now) || blocking(now) != null) {
-            return null;
+        store.refresh(now);
+        if (foreground == null || elapsed <= 0 || IntentPrompt.visible() || blocking(now) != null) return null;
+        if (!foreground.startsWith(":")) {
+            Alerts.onApp(this,foreground,elapsed,false);
+            Stats.usage(this,foreground,elapsed,false);
+            Rewards.usage(this,foreground,elapsed);
         }
+        if (store.unlocked(now)) return null;
         Limiter activated = null;
         boolean changed = false;
         for (Limiter limiter : store.limiters.values()) {
+            if (store.bypass(limiter,foreground,now)) continue;
             long activeSince = Math.max(now - elapsed, Math.max(limiter.pauseUntil, limiter.blockUntil));
             activeSince = Math.max(activeSince, store.unlockUntil);
             boolean counted = limiter.count(foreground, now - activeSince, now);
             changed |= counted;
+            String warning = limiter.takeWarning();
+            if (warning != null) android.widget.Toast.makeText(this, warning, android.widget.Toast.LENGTH_LONG).show();
             if (counted && activated == null && limiter.blocked(now)) {
                 activated = limiter;
             }
@@ -230,6 +267,8 @@ public final class LimiterService extends AccessibilityService {
     }
 
     private void returnHome(Limiter rule) {
+        IntentPrompt.close();
+        Stats.event(this,"blocked",foreground);
         if (performGlobalAction(GLOBAL_ACTION_HOME)) {
             sentHomeAt = SystemClock.elapsedRealtime();
             foreground = ScreenContext.HOME;
@@ -280,6 +319,7 @@ public final class LimiterService extends AccessibilityService {
     @Override
     public void onDestroy() {
         connected = false;
+        IntentPrompt.close();
         handler.removeCallbacksAndMessages(null);
         if (popup != null) {
             popup.close();

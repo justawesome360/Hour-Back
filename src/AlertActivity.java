@@ -23,6 +23,7 @@ public final class AlertActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        SettingsExtras.init(this);
         store = Store.get(this);
         display(getIntent());
     }

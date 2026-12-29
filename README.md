@@ -51,32 +51,50 @@ To download the latest version, do NOT download the source code. Unless you wann
 
 # Other:
 
-### Using version 1.2.1
+### Getting started with 2.0.0
 
-Install the signed APK over the prototype to keep your limiters, reminders and alarms. You can use the direct APK link in the [latest release](https://github.com/justawesome360/Hour-Back/releases/latest).
+Open the signed APK linked at the top of the [latest release](https://github.com/justawesome360/Hour-Back/releases/latest). Tap **Update** on an existing installation. Your old limiters, alarms and reminders carry over. No account or Internet permission is required. The update button opens GitHub in your browser.
 
-- **App limits** require **Hour Back app limiter** in Android Accessibility settings. For a sideloaded install, you may need to try enabling the service first, then open Hour Back’s system app info and choose **Allow restricted settings**. The service uses app identifiers and launcher window announcements. It does not request the contents of your screen.
-- **During a block**, the popup shows your remaining break and any message or image you chose. Tap outside it, use Back or tap Dismiss. If Home is blocked, dismissing the popup on Home brings it right back. Tap **Open Hour Back** to enter the app. With **Count time in Recents** enabled, reaching the limit in Recents takes you Home once and shows the popup. You can immediately reopen Recents. Counting depends on whether your launcher identifies Recents separately from Home.
-- **Shortcuts** can use your default list from Settings, a list for that limiter or all apps with a launcher entry. Tap **Launch an app** in the popup to see a grid of icons and names. Limits still apply to apps opened from the grid. You can also set a dismissible focus reminder for Android Settings.
-- **Edit locks** can cover one limiter or all of Hour Back, or allow changes. New limiters lock themselves during a block. Existing limiters keep their original lock preference.
-- **Emergency unlock** now asks for 20 letters by default. The default unlock lasts one minute. You can choose seconds, minutes or hours and tap **Relock now** to end it early. Active blocks resume with their remaining time. Current alerts go quiet and upcoming alerts stay scheduled. Changing the letter count in Settings requires completing the current challenge first.
-- **Alarm and reminder options** let you enable lock-screen controls and screen wake separately, globally or per alert. Lock-screen controls can reveal the title and let someone snooze or complete an alert while the phone is locked. With wake off, a sleeping phone gets a notification you can tap when the display is on.
-- **Photos** are copied to Hour Back’s private storage. Choose a background in Settings, then adjust the Gaussian or bokeh blur. You can also choose a separate image for each limiter popup.
+### Limiters
 
-Android may ask for exact alarm access, notifications, **Display over other apps** for unlocked popups and **Full-screen alerts** for lock-screen controls. Notification channel settings, Do Not Disturb and device-specific power rules can affect delivery. Test an alert on your phone before relying on it. Alarm sounds follow alarm volume and chimes follow notification volume.
+Enable **Hour Back app limiter** under Android Accessibility. On some phones, try enabling it first, then open Hour Back’s Android app info and choose **Allow restricted settings**. The main limiter observes foreground app identifiers and launcher announcements. It does not request screen contents.
+
+- Choose a group of apps and a shared allowance and break. In **Advanced limits and schedules**, add a daily budget, reset time, rollover cap, opening limit, weekday schedule, increasing block duration or continuous time away. The base allowance still applies. Returning too soon can restart a continuous break.
+- Choose warning times, ask for an intention and session length before opening, or delay changes that relax a limit. Place limiters in folders, hold and drag a title to reorder, or use **Test** for a preview. Duplicates start disabled.
+- A block can lock a single limiter, all settings or neither. If Home is blocked, dismissing the popup on Home brings it back. **Launch an app** shows a grid of shortcuts. Existing limits still apply. With Recents counting enabled, reaching a limit there takes you Home once. You can reopen Recents. Detection depends on your launcher.
+- In **Tools → Website blocking**, optionally configure domains, then enable **Hour Back website filter** separately in Accessibility. This permission allows screen access. The filter checks supported browser address bars locally and sends Back on a match. Hidden address bars, embedded views, browser versions and unsupported browsers can prevent detection. The filter does not log URLs.
+
+### Tools
+
+- **Focus profiles & Pomodoro** groups limiters and alerts into timed focus rounds and breaks. Linked alerts only run in active focus periods. An overdue one can fire when a round starts. Keep essential alarms independent. Select a profile to use with the Android Quick Settings tile. Add the Home widget to see remaining time.
+- **Time bank** appears after you enable rewards in Settings. Create tasks and claim minutes on the honor system. Set daily and balance caps, carryover, confirmation and eligible apps. Optionally earn minutes automatically from time spent in selected productive apps. Spending starts a continuous timed pass for one app. Each strict limiter needs explicit permission to accept earned time.
+- **Statistics & goals** is opt-in. See daily, weekly, monthly and yearly totals, comparisons, app openings, blocks, completions, snoozes and your goal. Foreground time is estimated while Accessibility is running. It excludes Home, Recents and Android Settings.
+- **Emergency unlock** defaults to 20 random letters and one minute. Choose one app, one limiter or everything. A full unlock also silences current alerts. Type an optional reason for your local history. To change the challenge or waiting period, solve the current challenge in Settings. History can be cleared separately from statistics.
+
+### Reminders and alarms
+
+Use **Repeat** and the expandable controls in the editor for recurring intervals, random windows, weekend exceptions, yearly holiday dates and snooze limits. Reminders can use checklists, app usage, prerequisites and escalation. App conditions require the limiter service. For alarms, choose local audio, a volume ramp, vibration pattern, dismissal challenge or a second wake-up check. Scanning requires an installed ZXing-compatible QR scanner. **More** lets you duplicate, test, skip recurring occurrences, complete reminders early and delete with undo.
+
+Screen wake and lock-screen controls can be set globally or per alert. Lock-screen controls reveal alert titles and allow interactions before unlocking. Check **Settings → Permission diagnostics** for notification, overlay, exact alarm and full-screen permissions. Android power restrictions and Do Not Disturb can affect delivery. Test important alarms on your own device.
+
+### Personalization and backup
+
+Choose a theme, accent, type style, button order, grid sizing and popup appearance under **Settings**. Pick a local photo and adjust Gaussian or bokeh blur. Individual limiters can have a background and a choice of messages or pictures.
+
+Automatic local backups keep up to three changed settings snapshots. Export a ZIP before uninstalling. It can contain private photos, reminder text and other unencrypted settings. Restored limiters start disabled for review. Device permissions, activity history, balances, running timers and emergency credentials do not transfer. Re-select local alarm audio if needed.
 
 ### Building from source
 
-The app supports Android 6.0 (API 23) and later.
+Use a JDK, Android SDK Platform 35, Build Tools 35.0.0 and zip. Set `ANDROID_HOME`, `APK_KEYSTORE` and `APK_KEY_ALIAS` and run `./build.sh`. The signed APK goes to `build/hour-back-2.0.0.apk`. Keep the signing key private and use the same one for future releases. Minimum Android version is 6.0 (API 23). Quick Settings tiles require Android 7 or later.
 
-Install a JDK, Android SDK Platform 35, Android SDK Build Tools 35.0.0, and the `zip` utility. Set `ANDROID_HOME` to the SDK directory, `APK_KEYSTORE` to your signing keystore file, and `APK_KEY_ALIAS` to the signing key alias. Run `./build.sh` and enter your signing password when prompted. The signed APK is written to `build/hour-back-1.2.1.apk`.
+Run the core checks in Bash with a JDK and Android SDK.
 
-Keep the signing key secure and reuse it when signing updates to the same package.
-
-To check the lock modes, Recents counting and emergency timer with a JDK, run the following commands from the project folder.
-
-```sh
+```bash
 mkdir -p build/test
-javac -d build/test src/Limiter.java src/FocusPolicy.java tests/FocusPolicyTest.java
-java -ea -cp build/test com.justawesome360.comingsoon.FocusPolicyTest
+platform="$ANDROID_HOME/platforms/android-35/android.jar"
+javac -cp "$platform" -d build/test src/{Limiter,FocusPolicy,Signal,AlertSchedule}.java tests/{FocusPolicyTest,LimiterTest,AlertScheduleTest}.java
+for test in FocusPolicyTest LimiterTest AlertScheduleTest
+do
+    java -ea -cp "build/test:$platform" com.justawesome360.comingsoon.$test
+done
 ```

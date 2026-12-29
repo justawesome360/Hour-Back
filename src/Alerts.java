@@ -124,11 +124,16 @@ final class Alerts {
     }
 
     static boolean schedule(Context context, Signal signal) {
+        if (!Profiles.includes(context, signal) || (signal.scheduled() && signal.conditional())
+            || (!signal.scheduled() && signal.retryAt == 0)) {
+            cancel(context, signal);
+            return true;
+        }
         if (!exactAllowed(context)) {
             return false;
         }
         AlarmManager manager = context.getSystemService(AlarmManager.class);
-        long due = Math.max(signal.dueAt, System.currentTimeMillis() + 1);
+        long due = Math.max(signal.scheduled() ? signal.dueAt : signal.retryAt, System.currentTimeMillis() + 1);
         PendingIntent trigger = action(context, signal.id, DUE);
         try {
             if (signal.alarm) {
@@ -145,14 +150,122 @@ final class Alerts {
 
     static void restore(Context context) {
         for (Signal signal : Store.get(context).signals.values()) {
-            if (signal.state == Signal.WAITING) {
-                schedule(context, signal);
+            schedule(context, signal);
+        }
+    }
+
+    private static void cancel(Context context, Signal signal) {
+        context.getSystemService(AlarmManager.class).cancel(action(context, signal.id, DUE));
+    }
+
+    static void onApp(Context context, String pkg, long elapsedMillis, boolean entering) {
+        Store store = Store.get(context);
+        long now = System.currentTimeMillis();
+        for (Signal signal : store.signals.values()) {
+            if (!signal.scheduled() || signal.dependency != 0 || signal.snoozes != 0
+                || signal.app.isEmpty() || !signal.app.equals(pkg) || signal.dueAt > now
+                || !Profiles.includes(context, signal)) continue;
+            if (signal.usageMinutes == 0 && !entering) continue;
+            signal.usageMillis += Math.max(0, Math.min(elapsedMillis, now - signal.dueAt));
+            if (signal.usageMillis >= signal.usageMinutes * Limiter.MINUTE) {
+                deliver(context, signal);
+            } else if (now - signal.lastCheckpoint >= 15000 || entering) {
+                store.saveSignals();
+                signal.lastCheckpoint = now;
             }
         }
     }
 
+    static void due(Context context, Signal signal) {
+        if (!Profiles.includes(context, signal)) return;
+        long now = System.currentTimeMillis();
+        if (signal.scheduled()) {
+            if (signal.conditional()) return;
+            if (signal.dueAt > now) {
+                schedule(context, signal);
+                return;
+            }
+        } else {
+            if (signal.retryAt == 0 || signal.retryAt > now) return;
+            // Never interrupt a confirmation countdown or a dismissal challenge.
+            if (signal.state == Signal.CONFIRMING) {
+                signal.retryAt = now + signal.retryMinutes * Limiter.MINUTE;
+                Store.get(context).saveSignals();
+                schedule(context, signal);
+                return;
+            }
+            if (signal.escalating) signal.stage = Math.min(2, signal.stage + 1);
+        }
+        deliver(context, signal);
+    }
+
+    private static void deliver(Context context, Signal signal) {
+        signal.fire();
+        if (signal.retryMinutes > 0 && !signal.ringing()) {
+            signal.retryAt = System.currentTimeMillis() + signal.retryMinutes * Limiter.MINUTE;
+            schedule(context, signal);
+        } else {
+            signal.retryAt = 0;
+        }
+        Store.get(context).saveSignals();
+        if (!signal.test) Stats.event(context, "fired", signal);
+        // A repeated notification should be visible again even if the first was dismissed.
+        manager(context).cancel(NOTIFICATION_TAG, signal.id);
+        if (!signal.escalating || signal.stage > 0) onDue(context, signal);
+        AlertService.start(context, signal.ringing() ? 0 : signal.id);
+    }
+
+    static void test(Context context, Signal source) {
+        Store store = Store.get(context);
+        Signal test = source.copy();
+        test.resetOccurrence();
+        test.id = store.allocateSignalId();
+        test.title = "Test · " + source.title;
+        test.dueAt = System.currentTimeMillis();
+        test.app = "";
+        test.dependency = test.repeat = test.retryMinutes = 0;
+        test.test = true;
+        test.followup = test.escalating = false;
+        store.signals.put(test.id, test);
+        deliver(context, test);
+    }
+
+    static void complete(Context context, Signal signal) {
+        Store store = Store.get(context);
+        long now = System.currentTimeMillis();
+        if (store.signals.get(signal.id) != signal || !signal.canComplete(now)) return;
+        if (!signal.test) Stats.event(context, "completed", signal);
+        for (Signal child : store.signals.values()) {
+            if (child.dependency != signal.id) continue;
+            child.dependency = 0;
+            schedule(context, child);
+        }
+        if (signal.followup && !signal.early) {
+            Signal check = signal.copy();
+            check.resetOccurrence();
+            check.id = store.allocateSignalId();
+            check.followup = false;
+            check.title = "Still awake? · " + signal.title;
+            check.dueAt = check.anchor = now + 10 * Limiter.MINUTE;
+            check.repeat = check.randomMinutes = check.dependency = 0;
+            check.app = check.holidays = check.weekend = check.holiday = "";
+            store.signals.put(check.id, check);
+            schedule(context, check);
+        }
+        if (!skip(context, signal)) remove(context, signal);
+    }
+
+    static boolean skip(Context context, Signal signal) {
+        if (!AlertSchedule.next(signal, System.currentTimeMillis(), false)) return false;
+        manager(context).cancel(NOTIFICATION_TAG, signal.id);
+        schedule(context, signal);
+        Store.get(context).saveSignals();
+        changed(context);
+        return true;
+    }
+
     static void remove(Context context, Signal signal) {
-        context.getSystemService(AlarmManager.class).cancel(action(context, signal.id, DUE));
+        cancel(context, signal);
         Store store = Store.get(context);
         store.signals.remove(signal.id);
         store.saveSignals();
@@ -161,10 +274,12 @@ final class Alerts {
     }
 
     static boolean snooze(Context context, Signal signal, int minutes) {
-        if (!exactAllowed(context) || signal.state == Signal.WAITING
+        if (!exactAllowed(context) || signal.state != Signal.FIRED || !signal.canSnooze() || minutes < 1 || minutes > 10080
             || Store.get(context).signals.get(signal.id) != signal) {
             return false;
         }
+        boolean previousScan = signal.scanned;
+        long previousRetry = signal.retryAt;
         long previousDue = signal.dueAt;
         int previousMinutes = signal.snoozeMinutes;
         int previousState = signal.state;
@@ -172,6 +287,9 @@ final class Alerts {
         long previousConfirmation = signal.confirmAt;
         signal.snooze(minutes, System.currentTimeMillis());
         if (!schedule(context, signal)) {
+            signal.scanned = previousScan;
+            signal.snoozes--;
+            signal.retryAt = previousRetry;
             signal.dueAt = previousDue;
             signal.snoozeMinutes = previousMinutes;
             signal.state = previousState;
@@ -179,6 +297,7 @@ final class Alerts {
             signal.confirmAt = previousConfirmation;
             return false;
         }
+        if (!signal.test) Stats.event(context, "snooze", Integer.toString(minutes));
         Store.get(context).saveSignals();
         manager(context).cancel(NOTIFICATION_TAG, signal.id);
         changed(context);
@@ -195,7 +314,13 @@ final class Alerts {
         for (Signal signal : store.signals.values()) {
             if (signal.state != Signal.WAITING) {
                 signal.cancelCompletion();
-                signal.quiet = true;
+                if (signal.state != Signal.WAITING) {
+                    signal.quiet = true;
+                    signal.retryAt = 0;
+                    cancel(context, signal);
+                } else {
+                    schedule(context, signal);
+                }
             }
         }
         store.saveSignals();
@@ -221,11 +346,11 @@ final class Alerts {
         channels(context);
         Store store = Store.get(context);
         for (Signal signal : store.signals.values()) {
-            if (signal.state == Signal.WAITING) {
+            if (signal.scheduled()) {
                 continue;
             }
-            boolean overlay = signal.popup && AlertService.showing(signal.id);
-            if (!signal.notification && overlay) {
+            boolean overlay = signal.popupNow() && AlertService.showing(signal.id);
+            if (!signal.notification && !signal.escalating && overlay) {
                 manager(context).cancel(NOTIFICATION_TAG, signal.id);
                 continue;
             }
@@ -246,11 +371,17 @@ final class Alerts {
             .setContentText(message).setContentIntent(open)
             .setCategory(signal.alarm ? Notification.CATEGORY_ALARM : Notification.CATEGORY_REMINDER)
             .setVisibility(lockScreen ? Notification.VISIBILITY_PUBLIC : Notification.VISIBILITY_PRIVATE)
-            .setOnlyAlertOnce(true).setPriority(Notification.PRIORITY_HIGH).setOngoing(signal.ringing())
-            .addAction(new Notification.Action.Builder(null, "Snooze " + signal.snoozeMinutes + " min",
-                action(context, signal.id, SNOOZE)).build())
-            .addAction(new Notification.Action.Builder(null, "Completed",
+            .setOnlyAlertOnce(true).setPriority(Notification.PRIORITY_HIGH).setOngoing(signal.ringing());
+        if (signal.canSnooze() && signal.state == Signal.FIRED) {
+            alert.addAction(new Notification.Action.Builder(null, "Snooze " + signal.snoozeMinutes + " min",
+                action(context, signal.id, SNOOZE)).build());
+        }
+        if (signal.state == Signal.CONFIRMING || !signal.ready() || signal.challenge != 0) {
+            alert.addAction(new Notification.Action.Builder(null, "Review", open).build());
+        } else {
+            alert.addAction(new Notification.Action.Builder(null, "Completed",
                 action(context, signal.id, COMPLETE)).build());
+        }
         if (launch) {
             alert.setFullScreenIntent(open, true);
         }
