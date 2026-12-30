@@ -149,14 +149,14 @@ final class AlertOptions {
         limit = field(behavior, "Snoozes per occurrence · 0 disables", "" + Math.max(0, s.maxSnoozes), true);
         limit.setEnabled(!unlimited.isChecked());
         unlimited.setOnCheckedChangeListener((v, value) -> limit.setEnabled(!value));
+        trashOnComplete = check(behavior, "Move to Trash after completion", s.trashOnComplete);
+        hint(behavior, "Leave off to keep finished items in Completed. Repeating alerts keep their next scheduled time.");
         if (alarm) {
             followup = check(behavior, "Check I’m awake 10 minutes after completion", s.followup);
         } else {
             retries = field(behavior, "Repeat until completed · minutes, 0 for off", "" + s.retryMinutes, true);
             escalate = check(behavior, "Escalate from notification to popup to ringing", s.escalating);
             hint(behavior, "Each step uses the retry interval above. Escalation plays the selected sound once at first, then repeats it at the ringing stage.");
-            trashOnComplete = check(behavior, "Move to Trash after completion", s.trashOnComplete);
-            hint(behavior, "For a repeating reminder, only the completed occurrence goes to Trash. The next one stays scheduled.");
             LinearLayout conditions = new Section(advanced.body, "Conditions and checklist");
             hint(conditions, "After the scheduled time, wait for these conditions. App triggers need the Hour Back app limiter accessibility service.");
             app = s.app;
@@ -214,6 +214,7 @@ final class AlertOptions {
         s.interval = mode == AlertSchedule.HOURS ? Ui.number(intervalHours, 1, 8760) * 60
             : mode == AlertSchedule.CUSTOM ? Ui.number(interval, 1, 525600) : initial.interval;
         s.afterCompletion = !alarm && s.repeat == AlertSchedule.CUSTOM && afterCompletion.isChecked();
+        s.trashOnComplete = trashOnComplete.isChecked();
         s.randomMinutes = Ui.number(random, 0, 10080);
         if (s.interval < 1) return error(mode == AlertSchedule.HOURS ? intervalHours : interval,
             "Choose a valid repeat interval.");
@@ -253,7 +254,6 @@ final class AlertOptions {
                 }
             }
         } else {
-            s.trashOnComplete = trashOnComplete.isChecked();
             s.retryMinutes = Ui.number(retries, 0, 10080);
             s.escalating = escalates();
             if (s.retryMinutes < 0 || s.escalating && s.retryMinutes == 0) {

@@ -68,6 +68,7 @@ final class Trash {
         for (Entry e : removed) {
             if (STATS.equals(e.kind)) Stats.purge(store.context, e.item);
             photos.addAll(Backdrop.files(e.images()));
+            if (LIMITER.equals(e.kind)) documents.add(e.item.optString("endSound"));
             if (e.alert() || FILES.equals(e.kind)) {
                 documents.add(e.item.optString("sound"));
                 documents.add(e.item.optString("media"));
@@ -77,14 +78,28 @@ final class Trash {
         releaseUnused(store, bin, documents);
     }
 
+    static void releaseSound(Store store, String sound) {
+        if (sound.isEmpty()) return;
+        releaseUnused(store, read(store), new HashSet<>(Collections.singleton(sound)));
+    }
+
     static void releaseUnused(Store store, TrashBin bin, Set<String> candidates) {
         candidates.remove("");
         if (candidates.isEmpty()) return;
+        for (Limiter rule : store.limiters.values()) {
+            candidates.remove(rule.endSound);
+            candidates.remove(LimitOptions.pendingSound(rule));
+        }
         for (Signal signal : store.signals.values()) {
             candidates.remove(signal.sound);
             candidates.remove(signal.media);
         }
+        for (Entry e : store.completed.entries.values()) {
+            candidates.remove(e.item.optString("sound"));
+            candidates.remove(e.item.optString("media"));
+        }
         for (Entry e : bin.entries.values()) {
+            candidates.remove(e.item.optString("endSound"));
             candidates.remove(e.item.optString("sound"));
             candidates.remove(e.item.optString("media"));
         }
@@ -114,6 +129,7 @@ final class Trash {
             Entry e = bin.add(LIMITER, rule.title, Store.exportLimiter(copy), System.currentTimeMillis());
             store.limiters.remove(rule.id);
             store.saveLimiters(write(store, bin));
+            releaseSound(store, LimitOptions.pendingSound(rule));
             Backdrop.delete(store.context, pending);
             return e;
         } catch (JSONException unexpected) {
@@ -183,7 +199,7 @@ final class Trash {
             case ALERT:
             case COMPLETED: {
                 Signal s = e.restoreAlert();
-                if (COMPLETED.equals(e.kind) || store.signals.containsKey(s.id)) s.id = store.allocateSignalId();
+                s.id = store.restoredSignalId(e);
                 if (delayMinutes > 0) {
                     s.resetOccurrence();
                     s.dueAt = s.anchor = now + delayMinutes * Limiter.MINUTE;

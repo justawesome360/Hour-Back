@@ -51,7 +51,7 @@ To download the latest version, do NOT download the source code. Unless you wann
 
 # Other:
 
-### Getting started with 2.6.0
+### Getting started with 2.7.0
 
 Open the signed APK linked at the top of the [latest release](https://github.com/justawesome360/Hour-Back/releases/latest). Tap **Update** on an existing installation. Your old limiters, alarms and reminders carry over. No account or Internet permission is required. The update button opens GitHub in your browser.
 
@@ -59,19 +59,35 @@ Open the signed APK linked at the top of the [latest release](https://github.com
 
 **Just this once** — Tap **Notify when this timer is complete** on a live blocker popup. You’ll hear one notification chime when the timer ends, even if you dismiss the popup. Tap the button again to cancel. You can change this choice during a strict block without unlocking the limiter.
 
-**Every time** — Add or edit a limiter and check **Notify when this block is done**. This starts off for every limiter, including existing ones. Pick a sound, try **Test sound** and save.
+**Every time** — Edit a limiter and check **Notify when this block is done**. Pick a phone sound or an audio file and try **Test sound**. Existing settings carry over. You can skip an alert once with **Cancel for this block** on the blocker popup.
 
 | Sound | What happens |
 | --- | --- |
-| Single chime | Your phone’s notification sound plays once, for up to five seconds. |
-| Alarm and vibration | The alarm tone loops while the phone buzzes in short pulses. |
-| Chime every second | A fresh chime starts each second. Longer chimes are cut short to avoid overlap. |
+| Single chime | Plays once. The default notification chime stops after at most five seconds. |
+| Chime a set number of times | Plays 1–9,999 times. Each chime finishes before the next one, with at least a second between starts. |
+| Chime every second | Starts a fresh chime each second for 1–60 seconds. Longer clips get cut short. |
+| Alarm for a set duration | Loops the sound with vibration for 1–60 seconds. |
+| Alarm · play the whole file once | Plays the chosen audio once with vibration. |
 
-Both timed options run for **1–60 seconds** and default to **5 seconds**. They stop automatically. You can also tap **Stop** in the playback notification. To skip a saved alert for just one block, use **Cancel for this block** on the popup.
+Keep custom files on the phone. A safety cutoff stops a single clip after 30 minutes. If several blocks end at once, Hour Back plays one sound and combines their messages. A ringing reminder or alarm takes priority.
 
-The alert follows the limiter’s actual end time, including extensions and overlapping rules within that limiter. Disabling or deleting the limiter cancels its pending alert. Saved sounds travel with settings backups. One-time popup choices stay with the active timer.
+Under **Completion message**, pick sound only, a notification, a popup or both. Set **Hide after seconds** to 1–3,600 or choose **Keep the message until I tap OK**. Hiding it automatically lets the sound finish. **OK** dismisses the message and silences the sound. Android can also show a playback control while audio is playing.
 
-For best timing while your phone sleeps, allow **Alarms & reminders** in Android. If Android restricts background playback, you may receive a regular notification instead. Notification permission makes playback controls visible. Volume, Do Not Disturb and battery settings can affect alerts. A ringing reminder or alarm takes priority.
+**Show on lock screen** can reveal the limiter name before you unlock your phone. **Turn on the screen** can wake the display. Allow notifications, display over other apps for popups, and full-screen alerts for the lock screen. Android may show a notification instead if it restricts full-screen alerts or background playback. For precise timing during sleep, allow **Alarms & reminders**. Volume, Do Not Disturb and battery settings can affect delivery.
+
+The alert follows the actual block end, including extensions. Disabling or deleting a limiter cancels its pending alert. Backups keep the alert settings. Choose local sounds again after importing.
+
+### Snooze until it works for you
+
+When a reminder or alarm goes off, tap **More snooze options**. From a notification, tap **More times** to open the alert first. Choose one minute, one, two or ten hours, one day, or tomorrow at 10 AM, 11 AM or 8 PM. For a different time, use **Delay**, **Tomorrow** or **Date**. Snoozing once leaves your usual quick snooze and repeat schedule in place.
+
+Use **Save as preset** for a delay or tomorrow’s clock time. Add or remove choices in **Reminders → Advanced features → Snooze presets**. Alarms share the same list. Presets stay on this device.
+
+### Where did my completed reminder go?
+
+Look under **Completed** in **Reminders** or **Alarms**. Each finished occurrence stays crossed out. Uncheck one to pick a new time and save it as a one-off. Canceling leaves it in Completed. Any upcoming repeats stay scheduled. You can move individual entries or the whole tab’s completed list to Trash.
+
+Earlier versions could remove a finished reminder or alarm without saving a copy. This fix keeps future completions. It cannot reconstruct items that were already removed.
 
 ### Advanced features
 
@@ -106,7 +122,7 @@ Open **Stats → Choose what gets logged**. Check the categories you want and ta
 - Uncheck a category to stop recording it and keep its history. The popup also controls the separate **Tools → Advanced features → Emergency unlock history** log and its optional reasons. **Uncheck all → Save** stops both. Statistics stay on the phone and are excluded from settings backups.
 - **Stats → Advanced features → Move statistics to Trash** stops recording and moves the timeline, totals and goal together. Restoring them leaves recording off until you choose your categories again. Tools history can be moved to Trash separately.
 
-### Reminders and alarms in 2.3.0
+### Reminder and alarm sounds, media and repeats
 
 Want a reminder one hour after you actually finish something? Choose **Repeat → Every X hours**, enter **1**, then check **Repeat after completion**. If you finish at 10:17, the next reminder will be at 11:17. Snoozing won’t start the clock. Choose **Every X minutes** for shorter intervals. Leave the checkbox off to stick to the original schedule.
 
@@ -120,7 +136,7 @@ Open **Tools → Trash** or **Settings → Trash** to restore an item, delete it
 
 Deleted reminders, alarms, limiters, reward tasks and focus profiles go here. You can also recover cleared statistics, emergency history, removed website filters, backgrounds and alert attachments. Emptying Trash leaves original media files on your phone.
 
-In a reminder, expand **Advanced features → Repeats and snoozing** and turn on **Move to Trash after completion** to keep a copy when you finish. Each completed repeat gets its own copy, and the next one stays scheduled. Restoring a completed reminder creates a one-time reminder at a new time. Limiters restored from Trash start disabled for review.
+To send completed items straight to Trash, edit the reminder or alarm and expand **Advanced features**. Choose **Repeats and snoozing** for a reminder or **Snooze and wake-up check** for an alarm, then enable **Move to Trash after completion**. Each completed repeat gets its own copy. Restoring a completed item creates a one-time alert at a new time. Restored limiters start disabled for review.
 
 ### Automatic screen locking in 2.2.0
 
@@ -165,11 +181,11 @@ Screen wake and lock-screen controls can be set globally or per alert. Lock-scre
 
 Choose a theme, accent, type style, button order, grid sizing and popup appearance under **Settings**. Pick a local photo and adjust Gaussian or bokeh blur. Individual limiters can have a background and a choice of messages or pictures.
 
-Automatic local backups keep up to three changed settings snapshots. Export a ZIP before uninstalling. It can contain private photos, reminder text and other unencrypted settings. Restored limiters start disabled for review. Device permissions, activity history, balances, running timers and emergency credentials do not transfer. Trash stays on this device. After restoring a backup, choose alert sounds and attachments again.
+Automatic local backups keep up to three changed settings snapshots. Export a ZIP before uninstalling. It can contain private photos, reminder text and other unencrypted settings. Restored limiters start disabled for review. Device permissions, activity history, balances, running timers and emergency credentials do not transfer. Trash, completed items and snooze presets stay on this device. After restoring a backup, choose alert sounds and attachments again.
 
 ### Building from source
 
-Use a JDK, Android SDK Platform 35, Build Tools 35.0.0 and zip. Set `ANDROID_HOME`, `APK_KEYSTORE` and `APK_KEY_ALIAS` and run `./build.sh`. The signed APK goes to `build/hour-back-2.6.0.apk`. Keep the signing key private and use the same one for future releases. Minimum Android version is 6.0 (API 23). Quick Settings tiles require Android 7 or later.
+Use a JDK, Android SDK Platform 35, Build Tools 35.0.0 and zip. Set `ANDROID_HOME`, `APK_KEYSTORE` and `APK_KEY_ALIAS` and run `./build.sh`. The signed APK goes to `build/hour-back-2.7.0.apk`. Keep the signing key private and use the same one for future releases. Minimum Android version is 6.0 (API 23). Quick Settings tiles require Android 7 or later.
 
 Run the core checks in Bash with a JDK and Android SDK.
 

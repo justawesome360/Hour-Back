@@ -19,7 +19,7 @@ final class AlertPlayer {
     private static final ExecutorService LOAD = Executors.newFixedThreadPool(2);
     private final Context context;
     private final Handler handler;
-    private final boolean ring;
+    private final boolean loop;
     private final int fade;
     private final Runnable finished;
     private final Runnable fallback;
@@ -32,9 +32,15 @@ final class AlertPlayer {
 
     AlertPlayer(Context context, Handler handler, Signal signal, boolean ring,
                 Runnable finished, Runnable fallback) {
+        this(context, handler, signal, ring, ring, finished, fallback);
+    }
+
+    // A block timer can play one complete file at alarm volume without looping.
+    AlertPlayer(Context context, Handler handler, Signal signal, boolean ring, boolean loop,
+                Runnable finished, Runnable fallback) {
         this.context = context.getApplicationContext();
         this.handler = handler;
-        this.ring = ring;
+        this.loop = loop;
         this.finished = finished;
         this.fallback = fallback;
         fade = ring ? signal.fadeSeconds : 0;
@@ -57,7 +63,7 @@ final class AlertPlayer {
             media.setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK);
             media.setDataSource(context, uri);
             media.prepare();
-            media.setLooping(ring);
+            media.setLooping(loop);
             MediaPlayer ready = media;
             handler.post(() -> play(ready));
             return;
@@ -71,7 +77,7 @@ final class AlertPlayer {
                 Ringtone system = RingtoneManager.getRingtone(context, uri);
                 if (system != null) {
                     system.setAudioAttributes(attributes);
-                    system.setLooping(ring);
+                    system.setLooping(loop);
                     handler.post(() -> playSystem(system));
                     return;
                 }
@@ -96,7 +102,7 @@ final class AlertPlayer {
             });
             ready.setOnCompletionListener(p -> {
                 if (!stopped) {
-                    if (ring) {
+                    if (loop) {
                         try { p.start(); }
                         catch (RuntimeException unavailable) { fail(); }
                     } else finished.run();
@@ -132,7 +138,7 @@ final class AlertPlayer {
         try {
             // Ringtone has no completion listener. Give remote playback time to start.
             if (tone != null && elapsed >= 1000 && !tone.isPlaying()) {
-                if (ring) fail();
+                if (loop) fail();
                 else finished.run();
                 return;
             }

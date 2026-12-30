@@ -287,7 +287,7 @@ public final class MainActivity extends Activity {
         long now = System.currentTimeMillis();
         store.refresh(now);
         state.append(store.passActive(now)).append(store.preferences.getLong("phaseEnd",0));
-        state.append(store.allLocked()).append(store.unlocked(now));
+        state.append(store.allLocked()).append(store.unlocked(now)).append(BlockSoundService.active());
         if (tab == LIMITERS) {
             state.append(LimiterService.connected);
             for (Limiter limiter : store.limiters.values()) {
@@ -322,6 +322,12 @@ public final class MainActivity extends Activity {
             navigation[i].setTextColor(i == tab ? Ui.BACKGROUND : Ui.TEXT);
         }
         if (tab == STATS) stats.controls(content);
+        if (BlockSoundService.active()) {
+            Ui.add(content, Ui.button(this, "Dismiss block alert and stop sound", () -> {
+                BlockSoundService.silence();
+                render();
+            }), 8);
+        }
         if (store.unlocked(System.currentTimeMillis())) {
             Runnable remaining = () -> emergency.setText("Unlocked · " + Ui.duration(store.unlockUntil - System.currentTimeMillis()));
             remaining.run();
@@ -455,6 +461,7 @@ public final class MainActivity extends Activity {
         LinearLayout alerts = Ui.card(this);
         Ui.add(parent, alerts, 12);
         Ui.add(alerts, Ui.label(this, "Alarms and reminders", 18, Ui.TEXT, true), 0);
+        Ui.add(alerts, changeButton("Snooze presets", () -> SnoozeOptions.open(this)), 6);
         Ui.add(alerts, Ui.label(this, "Enable a setting here for every alert, or leave it off and choose for each one.",
             14, Ui.MUTED, false), 6);
         CheckBox showAll = check(alerts, "Show all on lock screen", store.showAllOnLockScreen);
@@ -607,7 +614,7 @@ public final class MainActivity extends Activity {
                 String more = LimitOptions.summary(limiter, System.currentTimeMillis());
                 int mode = limiter.notice.at > 0 ? limiter.notice.mode(limiter) : limiter.endMode;
                 String sound = !limiter.enabled || mode == Limiter.END_OFF ? ""
-                    : "\nAt end · " + BlockEndOptions.description(mode, limiter.endSeconds);
+                    : "\nAt end · " + BlockEndOptions.description(mode, limiter);
                 status.setText(limiterStatus(limiter)+sound+(more.isEmpty()?"":"\n"+more));
             };
             meters.add(update);
@@ -682,7 +689,7 @@ public final class MainActivity extends Activity {
         Spinner lockMode = spinner(form, "During a block", new String[] {
             "Lock this limiter", "Lock changes across Hour Back", "Allow changes"
         }, current == null ? Limiter.LOCK_THIS : current.lockMode);
-        BlockEndOptions completion = new BlockEndOptions(form, current, this::requestExact);
+        BlockEndOptions completion = new BlockEndOptions(this, form, current, this::requestExact);
         endEditor = completion;
         Advanced advanced = new Advanced(form, "Schedules, warnings, screen locking and popup options");
         LinearLayout more = advanced.body;
@@ -730,7 +737,7 @@ public final class MainActivity extends Activity {
         }
         AlertDialog dialog = show(builder);
         dialog.setOnDismissListener(ignored -> {
-            completion.stop();
+            completion.close();
             if (endEditor == completion) endEditor = null;
             art.close();
         });
@@ -798,10 +805,13 @@ public final class MainActivity extends Activity {
                 render();
                 return;
             }
-            if (current != null && current.changeAt > 0) LimitOptions.cancel(store,current);
+            // applyTo already cleared the pending change on the replacement.
+            // Save it before releasing grants that the new settings may reuse.
+            String oldPending = current == null ? "" : LimitOptions.pendingImage(current);
             Trash.artChanged(this, current, limiter);
             store.limiters.put(limiter.id, limiter);
             store.saveLimiters();
+            if (!oldPending.isEmpty()) Backdrop.delete(this, oldPending);
             if (!oldImage.equals(limiter.image)) {
                 Backdrop.delete(this, oldImage);
             }
@@ -896,7 +906,7 @@ public final class MainActivity extends Activity {
                 "Allow scheduling", this::requestExact);
         }
         Ui.add(content, changeButton(alarms ? "Add alarm" : "Add reminder", () -> editSignal(null, alarms)), 12);
-        alertDefaults(advanced(content, "Lock screen, wake screen and permissions for all alerts").body);
+        alertDefaults(advanced(content, "Snooze presets, lock screen, wake screen and permissions").body);
         boolean any = false;
         for (Signal signal : store.signals.values()) {
             if (signal.alarm != alarms) {
@@ -940,7 +950,8 @@ public final class MainActivity extends Activity {
             Ui.add(card, actions, 5);
             Ui.add(content, card, 10);
         }
-        if (!any) {
+        boolean completed = CompletedView.add(this, content, alarms, this::reopen, this::render);
+        if (!any && !completed) {
             Ui.add(content, Ui.label(this, alarms ? "Set a one-time or repeating alarm." : "Schedule a reminder for a date or a time from now.",
                 15, Ui.MUTED, false), 8);
         }
@@ -998,6 +1009,18 @@ public final class MainActivity extends Activity {
     }
 
     private void editSignal(Signal current, boolean alarm) {
+        editSignal(current, alarm, null);
+    }
+
+    private void reopen(TrashBin.Entry entry) {
+        if (!allowChanges() || store.completed.entries.get(entry.key) != entry) return;
+        Signal draft = entry.restoreAlert();
+        draft.id = 0;
+        draft.dueAt = draft.anchor = System.currentTimeMillis() + 5 * Limiter.MINUTE;
+        editSignal(draft, draft.alarm, entry);
+    }
+
+    private void editSignal(Signal current, boolean alarm, TrashBin.Entry reopening) {
         LinearLayout form = form();
         String kind = alarm ? "alarm" : "reminder";
         EditText title = field(form, "Name", current == null ? "" : current.title, false);
@@ -1066,8 +1089,8 @@ public final class MainActivity extends Activity {
                 }
             });
         }
-        AlertDialog.Builder builder = editor((current == null ? "New " : "Edit ") + kind, form);
-        if (current != null) {
+        AlertDialog.Builder builder = editor((reopening != null ? "Reopen " : current == null ? "New " : "Edit ") + kind, form);
+        if (current != null && reopening == null) {
             builder.setNeutralButton("Delete", (dialog, which) -> {
                 if (current.state == Signal.WAITING && allowChanges()) {
                     trashAlert(current);
@@ -1082,7 +1105,12 @@ public final class MainActivity extends Activity {
                 dialog.dismiss();
                 return;
             }
-            if (current != null && (current.state != Signal.WAITING || store.signals.get(current.id) != current)) {
+            if (reopening != null && store.completed.entries.get(reopening.key) != reopening) {
+                toast("This item is no longer in Completed.");
+                dialog.dismiss();
+                return;
+            }
+            if (reopening == null && current != null && (current.state != Signal.WAITING || store.signals.get(current.id) != current)) {
                 toast("This " + kind + " is already due.");
                 dialog.dismiss();
                 render();
@@ -1153,7 +1181,8 @@ public final class MainActivity extends Activity {
             signal.snoozeMinutes = snoozeTime;
             signal.confirmSeconds = confirmTime;
             if (!options.apply(signal, now, choice == 4)) return;
-            signal.id = current == null ? store.allocateSignalId() : current.id;
+            signal.id = reopening != null ? store.restoredSignalId(reopening)
+                : current == null ? store.allocateSignalId() : current.id;
             if (!Alerts.schedule(this, signal)) {
                 toast("Allow Alarms & reminders access, then save again.");
                 return;
@@ -1163,6 +1192,11 @@ public final class MainActivity extends Activity {
             } else if (lockScreen.isChecked() && !Alerts.channelCanPopUp(this)) {
                 toast("Set Reminder and alarm alerts to High for lock-screen popups.");
                 Alerts.openAlertChannel(this);
+            }
+            if (reopening != null) {
+                store.completed.entries.remove(reopening.key);
+                store.completedDirty = true;
+                current.id = signal.id;
             }
             Trash.filesChanged(this, current, signal);
             store.signals.put(signal.id, signal);
@@ -1179,7 +1213,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void requestNotifications() {
+    void requestNotifications() {
         if (Build.VERSION.SDK_INT >= 33
             && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
             && !getPreferences(MODE_PRIVATE).getBoolean("notification_requested", false)) {

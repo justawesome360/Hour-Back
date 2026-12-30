@@ -15,10 +15,14 @@ import android.os.Vibrator;
 
 /** One bounded block-end alert. The service owns this object on the main thread. */
 final class BlockSound {
+    // Guard against an endless stream or missing completion callback.
+    private static final long MAX_CLIP = 30 * 60_000L;
     private final Context context;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable tick = this::update;
     private final Runnable finish = this::complete;
+    private final Runnable nextClip = this::startClip;
+    private final Runnable clipEnded = this::clipFinished;
     private final AudioAttributes alarm = new AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ALARM).build();
     private AlertPlayer player;
@@ -26,14 +30,23 @@ final class BlockSound {
     private PowerManager.WakeLock wake;
     private Vibrator vibrator;
     private Runnable done;
-    private int mode;
-    private long until, next, buzzingUntil;
+    private final Signal sound = new Signal();
+    private int mode, playsLeft;
+    private long until, next, clipStart, clipLimit, buzzingUntil;
 
     BlockSound(Context context) {
         this.context = context.getApplicationContext();
     }
 
     void play(int mode, int seconds, Runnable onFinished) {
+        play(mode, seconds, "", 0, onFinished);
+    }
+
+    void play(Limiter rule, Runnable onFinished) {
+        play(rule.endMode, rule.endSeconds, rule.endSound, rule.endPlays, onFinished);
+    }
+
+    private void play(int mode, int seconds, String uri, int plays, Runnable onFinished) {
         stop();
         this.mode = mode;
         done = onFinished;
@@ -43,21 +56,69 @@ final class BlockSound {
             return;
         }
         if (seconds < 1 || seconds > Limiter.MAX_END_SECONDS) seconds = Limiter.DEFAULT_END_SECONDS;
-        long duration = mode == Limiter.END_CHIME ? 5000L : seconds * 1000L;
+        boolean custom = uri != null && uri.startsWith("content://");
+        sound.sound = custom ? uri : RingtoneManager.getDefaultUri(mode == Limiter.END_ALARM
+            ? RingtoneManager.TYPE_ALARM : RingtoneManager.TYPE_NOTIFICATION).toString();
+        // Positive counts wait for each complete clip. Zero keeps the original
+        // duration-based behavior, including a fresh chime every second.
+        playsLeft = mode == Limiter.END_CHIME ? 1 : mode == Limiter.END_ALARM ? (plays == 1 ? 1 : 0)
+            : plays >= 1 && plays <= 9999 ? plays : 0;
+        clipLimit = mode == Limiter.END_CHIME && !custom ? 5000L : MAX_CLIP;
+        next = SystemClock.elapsedRealtime();
+        if (playsLeft > 0) startClip();
+        else setDeadline(seconds * 1000L);
+        update();
+    }
+
+    private void setDeadline(long duration) {
         // A foreground service alone does not keep the clock running across
         // silent gaps between chimes when the screen is off.
         try {
-            wake = context.getSystemService(PowerManager.class)
-                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "HourBack:BlockEnd");
-            wake.setReferenceCounted(false);
+            if (wake == null) {
+                wake = context.getSystemService(PowerManager.class)
+                    .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "HourBack:BlockEnd");
+                wake.setReferenceCounted(false);
+            } else if (wake.isHeld()) {
+                wake.release();
+            }
             wake.acquire(duration + 1000);
         } catch (RuntimeException unavailable) {
             wake = null;
         }
-        next = SystemClock.elapsedRealtime();
-        until = next + duration;
+        until = SystemClock.elapsedRealtime() + duration;
+        handler.removeCallbacks(finish);
         handler.postDelayed(finish, duration);
-        update();
+    }
+
+    private void startClip() {
+        if (ringing()) {
+            complete();
+            return;
+        }
+        clipStart = SystemClock.elapsedRealtime();
+        setDeadline(clipLimit);
+        playFile();
+    }
+
+    private void playFile() {
+        if (fallback != null) {
+            beep();
+            return;
+        }
+        boolean ring = mode == Limiter.END_ALARM;
+        player = new AlertPlayer(context, handler, sound, ring, ring && playsLeft == 0,
+            clipEnded, this::beep);
+    }
+
+    private void clipFinished() {
+        closePlayer();
+        if (playsLeft == 0) return;
+        if (--playsLeft == 0) {
+            complete();
+        } else {
+            long elapsed = SystemClock.elapsedRealtime() - clipStart;
+            handler.postDelayed(nextClip, Math.max(0, 1000L - elapsed));
+        }
     }
 
     private boolean ringing() {
@@ -73,22 +134,19 @@ final class BlockSound {
             complete();
             return;
         }
+        // Android's remote ringtone player reports completion only by polling.
+        if (player != null) player.update();
+        if (done == null) return;
         if (now >= next) {
             boolean ring = mode == Limiter.END_ALARM;
             if (ring) buzz(Math.min(450L, until - now));
-            if (fallback != null) beep();
-            else if (player == null || mode == Limiter.END_REPEAT) {
-                // Stop the previous sound even if the chosen notification tone
-                // is longer than a second. AlertPlayer also cancels late loads.
+            if (playsLeft == 0 && (player == null || mode == Limiter.END_REPEAT)) {
+                // Only timed repeats cut a long clip short to maintain cadence.
                 closePlayer();
-                Signal sound = new Signal();
-                sound.sound = RingtoneManager.getDefaultUri(ring
-                    ? RingtoneManager.TYPE_ALARM : RingtoneManager.TYPE_NOTIFICATION).toString();
-                player = new AlertPlayer(context, handler, sound, ring,
-                    mode == Limiter.END_CHIME ? finish : this::closePlayer, this::beep);
+                playFile();
             }
             // Use the original cadence, skipping missed ticks without a burst.
-            next = mode == Limiter.END_CHIME ? until : next + (1 + (now - next) / 1000) * 1000;
+            next += (1 + (now - next) / 1000) * 1000;
         }
         // Yield to a real ringing reminder or alarm, even mid-chime.
         handler.postDelayed(tick, Math.min(250, Math.min(next, until) - now));
@@ -103,6 +161,7 @@ final class BlockSound {
 
     private void beep() {
         // The system tone may have been deleted or become unreadable.
+        closePlayer();
         boolean ring = mode == Limiter.END_ALARM;
         try {
             if (fallback == null) {
@@ -110,6 +169,7 @@ final class BlockSound {
                 if (RingtoneManager.getActualDefaultRingtoneUri(context, type) == null) {
                     // The user chose Silent. Alarm vibration can still continue.
                     if (!ring) handler.post(finish);
+                    else if (playsLeft > 0) handler.postDelayed(finish, 450);
                     return;
                 }
                 fallback = new ToneGenerator(ring ? AudioManager.STREAM_ALARM
@@ -117,9 +177,9 @@ final class BlockSound {
             }
             fallback.startTone(ring ? ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD
                 : ToneGenerator.TONE_PROP_ACK, 380);
-            if (mode == Limiter.END_CHIME) handler.postDelayed(finish, 450);
+            if (playsLeft > 0) handler.postDelayed(clipEnded, 450);
         } catch (RuntimeException unavailable) {
-            if (!ring) handler.post(finish);
+            if (!ring || playsLeft > 0) handler.post(finish);
         }
     }
 
@@ -149,6 +209,8 @@ final class BlockSound {
     void stop() {
         handler.removeCallbacks(finish);
         handler.removeCallbacks(tick);
+        handler.removeCallbacks(clipEnded);
+        handler.removeCallbacks(nextClip);
         done = null;
         closePlayer();
         if (fallback != null) {

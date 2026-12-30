@@ -36,7 +36,7 @@ final class TrashBin {
         String label() {
             switch (kind) {
                 case ALERT: return item.optBoolean("alarm") ? "Alarm" : "Reminder";
-                case COMPLETED: return "Completed reminder";
+                case COMPLETED: return item.optBoolean("alarm") ? "Completed alarm" : "Completed reminder";
                 case LIMITER: return "Time limiter";
                 case PROFILE: return "Focus profile";
                 case TASK: return "Reward task";
@@ -96,7 +96,15 @@ final class TrashBin {
     }
 
     Entry addSignal(Signal signal, boolean completed, long now) {
-        if (signal.test || completed && (signal.alarm || !signal.trashOnComplete)) return null;
+        if (signal.test || completed && !signal.trashOnComplete) return null;
+        return snapshot(signal, completed, now);
+    }
+
+    Entry recordCompletion(Signal signal, long now) {
+        return signal.test || signal.trashOnComplete ? null : snapshot(signal, true, now);
+    }
+
+    private Entry snapshot(Signal signal, boolean completed, long now) {
         try {
             return add(completed ? COMPLETED : ALERT, signal.title, signal.toJson(), now);
         } catch (JSONException error) {

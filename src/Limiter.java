@@ -38,6 +38,10 @@ final class Limiter {
     long pauseUntil;
     int endMode = END_OFF;
     int endSeconds = DEFAULT_END_SECONDS;
+    String endSound = "";
+    int endPlays;
+    boolean endNotification, endPopup, endOnLock, endWake;
+    int endDismissSeconds = 5;
     final BlockNotice notice = new BlockNotice();
 
     String folder = "";
@@ -344,7 +348,8 @@ final class Limiter {
 
     // An edit cannot reset usage just by changing a label, package or display option.
     void inheritProgress(Limiter previous, long now) {
-        if (endMode == previous.endMode && endSeconds == previous.endSeconds) {
+        if (endMode == previous.endMode && endSeconds == previous.endSeconds
+                && endPlays == previous.endPlays && endSound.equals(previous.endSound)) {
             notice.copyFrom(previous.notice);
         } else {
             notice.clear();

@@ -58,7 +58,10 @@ public class TrashBinTest {
         assert bin.addSignal(s, true, NOW) == null && bin.addSignal(s, false, NOW) == null;
         s.test = false;
         s.alarm = true;
-        assert bin.addSignal(s, true, NOW) == null;
+        TrashBin.Entry done = bin.addSignal(s, true, NOW);
+        assert done.label().equals("Completed alarm") && done.restoreAlert().alarm;
+        bin.entries.remove(done.key);
+        s.trashOnComplete = false;
         assert bin.entries.isEmpty();
         TrashBin.Entry alarm = bin.addSignal(s, false, NOW);
         assert alarm.label().equals("Alarm") && alarm.restoreAlert().alarm;
@@ -115,6 +118,32 @@ public class TrashBinTest {
         assert s.repeat == AlertSchedule.CUSTOM && s.dueAt == again + 60 * Limiter.MINUTE;
     }
 
+    private static void completedHistory() {
+        for (boolean alarm : new boolean[]{true, false}) {
+            Signal s = reminder();
+            s.alarm = alarm;
+            s.fire();
+            s.checked.add(0);
+            TrashBin history = new TrashBin("[]");
+            TrashBin.Entry snapshot = history.recordCompletion(s, NOW);
+            assert snapshot.label().equals(alarm ? "Completed alarm" : "Completed reminder");
+            assert history.addSignal(s, true, NOW) == null;
+            s.title = "Next occurrence";
+            s.sound = "";
+            TrashBin restored = new TrashBin(history.encode());
+            Signal draft = restored.entries.get(snapshot.key).restoreAlert();
+            assert draft.title.equals("Stretch") && draft.alarm == alarm && !draft.sound.isEmpty();
+            assert draft.state == Signal.WAITING && !draft.quiet && draft.checked.isEmpty();
+            assert draft.repeat == 0 && !draft.afterCompletion && draft.snoozes == 0;
+            assert !draft.media.isEmpty() && draft.checklist.equals(s.checklist);
+            s.trashOnComplete = true;
+            assert history.recordCompletion(s, NOW) == null;
+            s.trashOnComplete = false;
+            s.test = true;
+            assert history.recordCompletion(s, NOW) == null && history.entries.size() == 1;
+        }
+    }
+
     private static void validateMedia() throws Exception {
         JSONObject item = reminder().toJson();
         for (String invalid : new String[]{"", "file:///private/a.mp4", "https://example.com/a", "invalid"}) {
@@ -135,6 +164,7 @@ public class TrashBinTest {
         retention();
         manualDeletion();
         completedOccurrences();
+        completedHistory();
         validateMedia();
         System.out.println("Trash retention, alert snapshots, recurrence and media checks passed");
     }

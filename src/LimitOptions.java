@@ -311,6 +311,9 @@ final class LimitOptions {
             .put("warnings", formatWarnings(rule.warningSeconds))
             .put("countdownStart", rule.countdownStart).put("countdownEnd", rule.countdownEnd)
             .put("endMode", rule.endMode).put("endSeconds", rule.endSeconds)
+            .put("endPlays", rule.endPlays).put("endNotification", rule.endNotification)
+            .put("endPopup", rule.endPopup).put("endOnLock", rule.endOnLock)
+            .put("endWake", rule.endWake).put("endDismiss", rule.endDismissSeconds)
             .put("autoLock", rule.autoLock).put("relockSeconds", rule.relockSeconds)
             .put("resumeRelock", rule.resumeRelock)
             .put("dayStart", rule.dayStart).put("dayEnd", rule.dayEnd)
@@ -348,6 +351,18 @@ final class LimitOptions {
                 && duration instanceof Integer && (int) duration >= 1 && (int) duration <= Limiter.MAX_END_SECONDS) {
             rule.endMode = (int) mode;
             rule.endSeconds = (int) duration;
+            Object plays = data.opt("endPlays"), dismiss = data.opt("endDismiss");
+            if (plays instanceof Integer && (int) plays > 0 && (int) plays <= 9999
+                    && (rule.endMode == Limiter.END_REPEAT || rule.endMode == Limiter.END_ALARM && (int) plays == 1)) {
+                rule.endPlays = (int) plays;
+            }
+            if (dismiss instanceof Integer && (int) dismiss >= 0 && (int) dismiss <= 3600) {
+                rule.endDismissSeconds = (int) dismiss;
+            }
+            rule.endNotification = Boolean.TRUE.equals(data.opt("endNotification"));
+            rule.endPopup = Boolean.TRUE.equals(data.opt("endPopup"));
+            rule.endOnLock = Boolean.TRUE.equals(data.opt("endOnLock"));
+            rule.endWake = rule.endOnLock && Boolean.TRUE.equals(data.opt("endWake"));
         }
         // Never opt into automatic screen locking through JSON type coercion.
         Object value = data.opt("relockSeconds");
@@ -399,11 +414,13 @@ final class LimitOptions {
         if (rule.delayMinutes == 0 || store.unlocked(now)) return false;
         if (rule.changeAt == 0 || !action.equals(rule.change) || !details.equals(rule.changeDetails)) {
             String prior = pendingImage(rule);
+            String priorSound = pendingSound(rule);
             rule.changeAt = now + rule.delayMinutes * Limiter.MINUTE;
             rule.change = action;
             rule.changeDetails = details;
             Backdrop.delete(store.context, prior);
             store.saveLimiters();
+            Trash.releaseSound(store, priorSound);
         }
         String time = DateFormat.getTimeFormat(store.context).format(new Date(rule.changeAt));
         Toast.makeText(store.context, "Pending " + action + " · " + time, Toast.LENGTH_SHORT).show();
@@ -417,9 +434,17 @@ final class LimitOptions {
     }
 
     static String pendingImage(Limiter rule) {
+        return pendingValue(rule, "image");
+    }
+
+    static String pendingSound(Limiter rule) {
+        return pendingValue(rule, "endSound");
+    }
+
+    private static String pendingValue(Limiter rule, String key) {
         if ("edit".equals(rule.change)) {
             try {
-                return new JSONObject(rule.changeDetails).optString("image", "");
+                return new JSONObject(rule.changeDetails).optString(key, "");
             } catch (JSONException invalid) {
                 // A partially restored edit may have no valid image.
             }
@@ -429,9 +454,11 @@ final class LimitOptions {
 
     static void cancel(Store store, Limiter rule) {
         String prior = pendingImage(rule);
+        String priorSound = pendingSound(rule);
         clearPending(rule);
         Backdrop.delete(store.context, prior);
         store.saveLimiters();
+        Trash.releaseSound(store, priorSound);
     }
 
     static boolean applyDue(Store store, long now) {
@@ -458,6 +485,7 @@ final class LimitOptions {
                             clearPending(revised);
                             Trash.artChanged(store.context, rule, revised);
                             store.limiters.put(rule.id, revised);
+                            Trash.releaseSound(store, rule.endSound);
                             if (!rule.image.equals(revised.image)) Backdrop.delete(store.context, rule.image);
                         }
                         break;

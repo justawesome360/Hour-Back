@@ -15,9 +15,7 @@ final class AlertPanel {
     private final Signal signal;
     private final TextView status;
     private final AlertAttachment attachment;
-    private final TextView snoozeLabel;
-    private final EditText snoozeMinutes;
-    private final Button snooze;
+    private final LinearLayout snooze;
     private final Button complete;
     private final Button cancel;
     private final CheckBox[] tasks;
@@ -48,25 +46,8 @@ final class AlertPanel {
                 Alerts.publish(context);
             });
         }
-        String limit = signal.maxSnoozes < 0 ? "" : " · " + Math.max(0, signal.maxSnoozes - signal.snoozes) + " left";
         if (!signal.canSnooze()) Ui.add(view, Ui.label(context, "No snoozes left", 14, Ui.AMBER, false), 4);
-        snoozeLabel = Ui.label(context, "Snooze minutes" + limit, 13, Ui.MUTED, false);
-        Ui.add(view, snoozeLabel, 8);
-        snoozeMinutes = Ui.field(context, String.valueOf(signal.snoozeMinutes), true);
-        snoozeMinutes.setContentDescription("Snooze duration in minutes");
-        Ui.add(view, snoozeMinutes, 0);
-        snooze = Ui.button(context, "Snooze", () -> {
-            int minutes = Ui.number(snoozeMinutes, 1, 10_080);
-            if (minutes >= 1) {
-                if (Alerts.snooze(context, signal, minutes)) {
-                    onAction.run();
-                } else {
-                    Toast.makeText(context, "Enable Alarms & reminders access in Hour Back to snooze.",
-                        Toast.LENGTH_LONG).show();
-                }
-            }
-        });
-        Ui.add(view, snooze, 4);
+        snooze = SnoozeOptions.attach(view, signal, onAction);
         challenge = Ui.column(context);
         Ui.add(view, challenge, 0);
         if (signal.challenge == Signal.MATH) {
@@ -163,8 +144,6 @@ final class AlertPanel {
         if (scan != null) {
             scan.setText(signal.scanned ? "QR code matched" : "Scan QR code to dismiss");
         }
-        snoozeLabel.setVisibility(visible);
-        snoozeMinutes.setVisibility(visible);
         snooze.setVisibility(visible);
         cancel.setVisibility(confirming ? android.view.View.VISIBLE : android.view.View.GONE);
         complete.setText(confirming ? "Yes, complete" : "Completed");

@@ -11,7 +11,7 @@ import android.view.WindowManager;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 
-/** The only screen that can appear above the keyguard. It never dismisses the device lock. */
+/** Reminder and alarm controls never dismiss the device lock. */
 public final class AlertActivity extends Activity {
     static boolean visible;
     private final Handler handler = new Handler(Looper.getMainLooper());

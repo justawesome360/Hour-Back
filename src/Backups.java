@@ -255,6 +255,10 @@ final class Backups {
             }
             // Cancel replaced alarm intents without publishing intermediate states.
             Set<String> documents = new HashSet<>();
+            for (Limiter rule : store.limiters.values()) {
+                documents.add(rule.endSound);
+                documents.add(LimitOptions.pendingSound(rule));
+            }
             for (Signal signal : store.signals.values()) {
                 documents.add(signal.sound);
                 documents.add(signal.media);

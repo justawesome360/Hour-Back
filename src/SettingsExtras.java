@@ -49,9 +49,12 @@ final class SettingsExtras {
     }
 
     static void about(MainActivity activity, LinearLayout parent) {
-        LinearLayout about = section(parent, "Hour Back 2.6.0");
+        LinearLayout about = section(parent, "Hour Back 2.7.0");
         Ui.add(about, Ui.button(activity, "What’s new", () -> {
-            String notes = "2.6.0\nTap Notify when this timer is complete on a blocker for a one-time chime. " +
+            String notes = "2.7.0\nChoose a sound, chime count, notification or lock-screen popup when a block ends. " +
+                "Try More snooze options for a delay, an exact date and time or a saved preset. " +
+                "Completed reminders and alarms now stay crossed out in their tabs. Uncheck one to schedule it again.\n\n" +
+                "2.6.0\nTap Notify when this timer is complete on a blocker for a one-time chime. " +
                 "Edit a limiter to set a single chime, timed alarm with vibration or a chime every second. " +
                 "Test the sound before saving.\n\n" +
                 "2.5.0\nExpand Advanced features in each tab or editor for more controls. " +

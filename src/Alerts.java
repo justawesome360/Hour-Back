@@ -113,7 +113,7 @@ final class Alerts {
     }
 
     @SuppressWarnings("deprecation")
-    private static void wakeDisplay(PowerManager power) {
+    static void wakeDisplay(PowerManager power) {
         try {
             PowerManager.WakeLock wake = power.newWakeLock(
                 PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP, "HourBack:WakeAlert");
@@ -254,9 +254,13 @@ final class Alerts {
             schedule(context, check);
         }
         TrashBin bin = null;
-        if (!signal.alarm && !signal.test && signal.trashOnComplete) {
+        if (!signal.test && signal.trashOnComplete) {
             bin = Trash.read(store);
             bin.addSignal(signal, true, now);
+        } else if (!signal.test) {
+            // Snapshot this occurrence before afterCompletion advances its schedule.
+            store.completed.recordCompletion(signal, now);
+            store.completedDirty = true;
         }
         if (AlertSchedule.afterCompletion(signal, now)) {
             reschedule(context, signal, bin);
@@ -302,24 +306,29 @@ final class Alerts {
     }
 
     static boolean snooze(Context context, Signal signal, int minutes) {
-        if (!exactAllowed(context) || signal.state != Signal.FIRED || !signal.canSnooze() || minutes < 1 || minutes > 10080
+        if (minutes < 1 || minutes > 10080) return false;
+        return snoozeUntil(context, signal, System.currentTimeMillis() + minutes * Limiter.MINUTE);
+    }
+
+    static boolean snoozeUntil(Context context, Signal signal, long dueAt) {
+        if (!exactAllowed(context) || signal.state != Signal.FIRED || !signal.canSnooze() || dueAt <= System.currentTimeMillis()
             || Store.get(context).signals.get(signal.id) != signal) {
             return false;
         }
         boolean previousScan = signal.scanned;
         long previousRetry = signal.retryAt;
         long previousDue = signal.dueAt;
-        int previousMinutes = signal.snoozeMinutes;
+        boolean previousOffer = signal.offerLockScreen;
         int previousState = signal.state;
         boolean previousQuiet = signal.quiet;
         long previousConfirmation = signal.confirmAt;
-        signal.snooze(minutes, System.currentTimeMillis());
+        signal.snoozeUntil(dueAt);
         if (!schedule(context, signal)) {
             signal.scanned = previousScan;
             signal.snoozes--;
             signal.retryAt = previousRetry;
             signal.dueAt = previousDue;
-            signal.snoozeMinutes = previousMinutes;
+            signal.offerLockScreen = previousOffer;
             signal.state = previousState;
             signal.quiet = previousQuiet;
             signal.confirmAt = previousConfirmation;
@@ -338,6 +347,7 @@ final class Alerts {
     }
 
     static void silence(Context context) {
+        BlockSoundService.silence();
         Store store = Store.get(context);
         for (Signal signal : store.signals.values()) {
             if (signal.state != Signal.WAITING) {
@@ -404,6 +414,7 @@ final class Alerts {
         if (signal.canSnooze() && signal.state == Signal.FIRED) {
             alert.addAction(new Notification.Action.Builder(null, "Snooze " + signal.snoozeMinutes + " min",
                 action(context, signal.id, SNOOZE)).build());
+            alert.addAction(new Notification.Action.Builder(null, "More times", open).build());
         }
         if (signal.state == Signal.CONFIRMING || !signal.ready() || signal.challenge != 0) {
             alert.addAction(new Notification.Action.Builder(null, "Review", open).build());

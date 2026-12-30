@@ -102,10 +102,14 @@ final class Signal {
     }
 
     void snooze(int minutes, long now) {
+        snoozeUntil(now + minutes * Limiter.MINUTE);
+        snoozeMinutes = minutes;
+    }
+
+    void snoozeUntil(long target) {
         state = WAITING;
         offerLockScreen = false;
-        dueAt = now + minutes * Limiter.MINUTE;
-        snoozeMinutes = minutes;
+        dueAt = target;
         scanned = false;
         ++snoozes;
         quiet = false;
@@ -190,7 +194,7 @@ final class Signal {
         s.repeat = number(item, "repeat", 0, 0, 5);
         s.interval = number(item, "interval", 60, 1, 525600);
         s.afterCompletion = !s.alarm && s.repeat == AlertSchedule.CUSTOM && item.optBoolean("after_completion");
-        s.trashOnComplete = !s.alarm && item.optBoolean("trash_on_complete");
+        s.trashOnComplete = item.optBoolean("trash_on_complete");
         s.randomMinutes = number(item, "random_minutes", 0, 0, 10080);
         s.weekend = item.optString("weekend");
         s.holiday = item.optString("holiday");

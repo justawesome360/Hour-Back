@@ -32,8 +32,8 @@ public final class BlockEnds extends BroadcastReceiver {
     static boolean sync(Store store, long now) {
         boolean changed = false;
         long next = 0;
-        int mode = Limiter.END_OFF, seconds = 0, count = 0;
-        String name = null;
+        int count = 0;
+        Limiter alert = null;
         for (Limiter rule : store.limiters.values()) {
             BlockNotice notice = rule.notice;
             long previous = notice.at;
@@ -45,18 +45,36 @@ public final class BlockEnds extends BroadcastReceiver {
             count++;
             // Coalesce simultaneous completions into one sound. A timed
             // alarm takes priority over a repeating chime, then a single chime.
-            if (mode == Limiter.END_OFF || due == Limiter.END_ALARM
-                    || (mode == Limiter.END_CHIME && due == Limiter.END_REPEAT)) {
-                if (mode != due) seconds = 0;
-                mode = due;
-                name = rule.title;
-            }
-            if (mode == due) seconds = Math.max(seconds, rule.endSeconds);
+            if (alert == null) alert = new Limiter();
+            merge(alert, rule, due);
         }
         schedule(store.context, next);
-        if (count > 0) BlockSoundService.start(store.context, mode, seconds,
-            count > 1 ? count + " blocks complete" : "Block complete · " + name);
+        if (alert != null) {
+            alert.title = count > 1 ? count + " blocks complete" : "Block complete · " + alert.title;
+            BlockSoundService.start(store.context, alert);
+        }
         return changed;
+    }
+
+    static void merge(Limiter alert, Limiter rule, int due) {
+        int mode = alert.endMode;
+        if (mode == Limiter.END_OFF || (due == Limiter.END_ALARM && mode != due)
+                || (mode == Limiter.END_CHIME && due == Limiter.END_REPEAT)
+                || (mode == due && rule.endSeconds > alert.endSeconds)) {
+            alert.endMode = due;
+            alert.title = rule.title;
+            alert.endSeconds = rule.endSeconds;
+            alert.endPlays = rule.endPlays;
+            alert.endSound = rule.endMode == Limiter.END_OFF ? "" : rule.endSound;
+        }
+        if (rule.endMode == Limiter.END_OFF || (!rule.endNotification && !rule.endPopup)) return;
+        if (!alert.endNotification && !alert.endPopup) alert.endDismissSeconds = rule.endDismissSeconds;
+        else if (alert.endDismissSeconds == 0 || rule.endDismissSeconds == 0) alert.endDismissSeconds = 0;
+        else alert.endDismissSeconds = Math.max(alert.endDismissSeconds, rule.endDismissSeconds);
+        alert.endNotification |= rule.endNotification;
+        alert.endPopup |= rule.endPopup;
+        alert.endOnLock |= rule.endOnLock;
+        alert.endWake |= rule.endWake;
     }
 
     private static void schedule(Context context, long next) {
@@ -85,6 +103,10 @@ public final class BlockEnds extends BroadcastReceiver {
     }
 
     @Override public void onReceive(Context context, Intent intent) {
+        if (BlockSoundService.ACK.equals(intent.getAction())) {
+            BlockSoundService.acknowledge(context, intent.getLongExtra("token", 0));
+            return;
+        }
         armed = -1;
         Store store = Store.get(context);
         for (Limiter rule : store.limiters.values()) rule.invalidateSchedule();

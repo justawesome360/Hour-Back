@@ -28,7 +28,14 @@ final class AlertSound {
     private String sound;
 
     AlertSound(Activity activity, LinearLayout form, Signal original, boolean alarm) {
-        defaultLabel = alarm ? "System alarm sound" : "Default chime or system alarm";
+        this(activity, form, original.sound, alarm ? "System alarm sound" : "Default chime or system alarm");
+        if (!alarm) Ui.add(form, Ui.label(activity,
+            "A chime plays the sound once. An alarm repeats it until you snooze or complete the reminder.",
+            13, Ui.MUTED, false), 4);
+    }
+
+    AlertSound(Activity activity, LinearLayout form, String original, String label) {
+        defaultLabel = label;
         name = Ui.label(activity, "", 15, Ui.MINT, true);
         name.setMaxLines(2);
         Ui.add(form, name, 8);
@@ -43,11 +50,10 @@ final class AlertSound {
             () -> AlertSetupActivity.launch(activity, false, this::pickedSound)), 0);
         reset = Ui.button(activity, "Use default sound", () -> select(""));
         Ui.add(form, reset, 0);
-        if (!alarm) Ui.add(form, Ui.label(activity,
-            "A chime plays the sound once. An alarm repeats it until you snooze or complete the reminder.",
-            13, Ui.MUTED, false), 4);
-        select(original.sound);
+        select(original);
     }
+
+    String value() { return sound; }
 
     private void pickedSound(String value) {
         picked.add(value);

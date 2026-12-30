@@ -19,7 +19,7 @@ final class BackupData {
         "passPkg", "passRule", "passUntil", "unlock_until", "rewardPkg", "rewardUntil", "productiveMillis"};
     private static final String[] RUNTIME_LIMITS = {"dayStart", "dayEnd", "dailyUsed", "carried",
         "strikes", "launchEnd", "launches", "breakUntil", "changeAt", "change", "details"};
-    private static final String[] LIMIT_FIELDS = {"used", "blocked", "paused", "focusUntil"};
+    private static final String[] LIMIT_FIELDS = {"used", "blocked", "paused", "focusUntil", "endSound"};
     private static final String[] APPEARANCE = {"bokeh", "auto_backup"};
     final JSONObject app = new JSONObject(), style = new JSONObject();
     final JSONArray rules = new JSONArray(), alerts = new JSONArray();

@@ -17,6 +17,8 @@ final class Store {
     final SharedPreferences preferences;
     final Map<String, Limiter> limiters = new LinkedHashMap<>();
     final Map<Integer, Signal> signals = new LinkedHashMap<>();
+    TrashBin completed;
+    boolean completedDirty;
     private int nextId;
     boolean showAllOnLockScreen;
     boolean wakeForAll;
@@ -44,6 +46,8 @@ final class Store {
     void reload() {
         limiters.clear();
         signals.clear();
+        completed = new TrashBin(preferences.getString("completedItems", "[]"));
+        completedDirty = false;
         defaultApps.clear();
         nextId = preferences.getInt("next_signal_id", 1);
         showAllOnLockScreen = preferences.getBoolean("lock_screen_alerts", false);
@@ -156,6 +160,8 @@ final class Store {
         limiter.blockHome = item.optBoolean("home");
         limiter.message = item.optString("message", "");
         limiter.image = item.optString("image", "");
+        String tone = item.optString("endSound", "");
+        if (tone.startsWith("content://")) limiter.endSound = tone;
         limiter.allowanceMinutes = item.optInt("allowance", 20);
         limiter.blockMinutes = item.optInt("block", 10);
         int previousMode = item.optBoolean("strict") ? Limiter.LOCK_THIS : Limiter.LOCK_NONE;
@@ -195,6 +201,14 @@ final class Store {
         return nextId++;
     }
 
+    int restoredSignalId(TrashBin.Entry entry) {
+        // One-offs can keep links to profiles and detached media in Trash.
+        // A completed repeat is a new occurrence, independent of its series.
+        int id = entry.item.optInt("id");
+        boolean occurrence = TrashBin.COMPLETED.equals(entry.kind) && entry.item.optInt("repeat") != 0;
+        return occurrence || id <= 0 || signals.containsKey(id) ? allocateSignalId() : id;
+    }
+
     static JSONObject exportLimiter(Limiter limiter) throws JSONException {
         JSONObject item = new JSONObject();
         item.put("id", limiter.id).put("title", limiter.title)
@@ -203,7 +217,7 @@ final class Store {
             .put("lock_mode", limiter.lockMode).put("enabled", limiter.enabled)
             .put("launcher", limiter.launcher).put("shortcuts", new JSONArray(limiter.shortcuts))
             .put("recents", limiter.countRecents).put("home", limiter.blockHome)
-            .put("message", limiter.message).put("image", limiter.image)
+            .put("message", limiter.message).put("image", limiter.image).put("endSound", limiter.endSound)
             .put("used", limiter.usedMillis).put("blocked", limiter.blockUntil).put("paused", limiter.pauseUntil);
         item.put("folder",limiter.folder).put("allowRewards",limiter.allowRewards)
             .put("focusUntil",limiter.focusUntil);
@@ -254,6 +268,10 @@ final class Store {
             }
         } catch (JSONException error) {
             throw new IllegalStateException(error);
+        }
+        if (completedDirty) {
+            edit.putString("completedItems", completed.encode());
+            completedDirty = false;
         }
         edit.putInt("next_signal_id", nextId).putString("signals", data.toString()).apply();
     }
