@@ -36,6 +36,7 @@ final class StatsView {
     private final MainActivity a;
     private final Runnable refresh;
     private Calendar selectedDay;
+    private boolean byApp;
 
     StatsView(MainActivity a, Runnable refresh) {
         this.a = a;
@@ -45,16 +46,14 @@ final class StatsView {
     void today() { selectedDay = null; }
 
     String state() {
-        return Stats.selected(a) + "/" + UnlockAdmin.revision + "/"
+        return Stats.selected(a) + "/" + UnlockAdmin.revision + "/" + Stats.prefs(a).getInt("goal", 0) + "/"
             + (selectedDay == null ? System.currentTimeMillis() / 60_000 : 0);
     }
 
     void controls(LinearLayout parent) {
-        Button choose = Ui.button(a, "Choose what gets logged", () -> choose(false));
-        choose.setBackground(Ui.background(a, Ui.MINT, 12));
-        choose.setTextColor(Ui.BACKGROUND);
-        Ui.textStyle(choose, 15, true);
-        Ui.add(parent, choose, 12);
+        Button choose = Ui.primary(a, "Choose what gets logged", () -> choose(false));
+        Ui.leading(choose, R.drawable.hb_tune, Ui.BACKGROUND);
+        Ui.add(parent, choose, 8);
     }
 
     private void choose(boolean showAdvanced) {
@@ -63,20 +62,24 @@ final class StatsView {
         form.setPadding(pad, 0, pad, pad);
         int mask = Stats.selected(a);
         boolean locked = Store.get(a).allLocked();
-        Ui.add(form, Ui.label(a, "Only checked categories are recorded. Unchecking one stops new entries and keeps your history on this phone.", 14, Ui.MUTED, false), 8);
+        note(form, "Only checked items are recorded. Turn one off to stop new entries. Your history stays on this phone.");
         if (locked) Ui.add(form, Ui.label(a, "During a locked break you can turn logging off. Wait until the break ends to turn it back on.", 14, Ui.AMBER, false), 8);
         CheckBox[] checks = new CheckBox[OPTIONS.length];
         LinearLayout actions = row();
-        Ui.add(form, actions, 6);
+        Ui.add(form, actions, 12);
+        LinearLayout group = null;
         for (int i = 0; i < OPTIONS.length; i++) {
-            if (i == 0) heading(form, "Timeline");
-            if (i == 3) heading(form, "Reports");
-            CheckBox box = Forms.check(form, LABELS[i], (mask & OPTIONS[i]) != 0);
-            box.setMinHeight(Ui.dp(a, 44));
+            if (i == 0 || i == 3) {
+                group = Ui.card(a);
+                Ui.add(form, group, 12);
+                Ui.add(group, Ui.heading(a, i == 0 ? "Timeline" : "Reports"), 0);
+            }
+            CheckBox box = Forms.check(group, LABELS[i], (mask & OPTIONS[i]) != 0);
+            box.setMinHeight(Ui.dp(a, 48));
             box.setEnabled(!locked || box.isChecked());
             checks[i] = box;
         }
-        note(form, "App, lock, unlock and limiter stats use Accessibility. App time excludes Home, Recents and Android Settings.");
+        note(form, "App, phone and limiter stats need Accessibility access. Home, Recents and Android Settings are excluded from app time.");
         Advanced extra = new Advanced(form, "Failed unlock attempts and separate emergency history");
         if (showAdvanced || (mask & FAILED) != 0) extra.show();
         CheckBox failed = Forms.check(extra.body, "Failed unlock attempts", (mask & FAILED) != 0);
@@ -96,6 +99,7 @@ final class StatsView {
             expand(actions, Ui.button(a, "Select standard", () -> {
                 for (CheckBox check : checks) check.setChecked(true);
             }));
+            gap(actions);
         }
         expand(actions, Ui.button(a, "Uncheck all", () -> {
             for (CheckBox check : checks) check.setChecked(false);
@@ -128,17 +132,19 @@ final class StatsView {
     }
 
     private LinearLayout row() {
-        LinearLayout row = new LinearLayout(a);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        return row;
+        return Ui.row(a);
     }
 
     private static void expand(LinearLayout row, View child) {
-        row.addView(child, new LinearLayout.LayoutParams(0, -2, 1));
+        Ui.share(row, child, 0);
+    }
+
+    private void gap(LinearLayout row) {
+        row.addView(new android.widget.Space(a), Ui.dp(a, 6), 1);
     }
 
     private void note(LinearLayout parent, String label) {
-        Ui.add(parent, Ui.label(a, label, 14, Ui.MUTED, false), 6);
+        Ui.add(parent, Ui.note(a, label), 6);
     }
 
     private void heading(LinearLayout parent, String label) {
@@ -148,6 +154,35 @@ final class StatsView {
     void render(LinearLayout parent) {
         int mask = Stats.selected(a);
         boolean hasStats = Stats.prefs(a).contains("started");
+        if (!hasStats && mask == 0) {
+            LinearLayout welcome = Ui.card(a);
+            Ui.add(parent, welcome, 14);
+            TextView privacy = Ui.heading(a, "Stats are off");
+            Ui.leading(privacy, R.drawable.hb_shield, Ui.MINT);
+            Ui.add(welcome, privacy, 0);
+            note(welcome, "Choose what to track above. Your stats stay on this phone and are excluded from backups.");
+            heading(welcome, "Timeline");
+            note(welcome, "See when you used each app and when you locked or unlocked your phone.");
+            heading(welcome, "Reports & daily goal");
+            note(welcome, "Compare days, find your most used apps and set a screen time goal.");
+        } else {
+            if ((mask & ACCESSIBILITY) != 0 && !LimiterService.connected) {
+                LinearLayout access = Ui.card(a);
+                Ui.add(parent, access, 12);
+                Ui.add(access, Ui.label(a, "Accessibility access needed", 16, Ui.AMBER, true), 0);
+                note(access, "Turn on Hour Back app limiter to record app and phone activity.");
+                Ui.add(access, Ui.button(a, "Open accessibility settings", () ->
+                    a.startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))), 8);
+            }
+            Calendar date = selectedDay == null ? Calendar.getInstance() : (Calendar) selectedDay.clone();
+            String day = key(date);
+            dateControls(parent, date);
+            JSONObject data = Stats.day(a, day);
+            summary(parent, data, mask);
+            breakdown(parent, day, data.optJSONObject("appTime"), mask);
+            note(parent, "Times are estimates based on Android activity. Phone events include swipe unlocks.");
+        }
+
         Advanced extra = a.advanced(parent, hasStats
             ? "Failed unlock attempts and history management" : "Optional failed unlock attempts");
         boolean enabled = (mask & FAILED) != 0;
@@ -160,45 +195,6 @@ final class StatsView {
                 refresh.run();
             }), 4);
         }
-        if (!hasStats && mask == 0) {
-            LinearLayout welcome = Ui.card(a);
-            Ui.add(parent, welcome, 14);
-            Ui.add(welcome, Ui.label(a, "Stats are off", 21, Ui.TEXT, true), 0);
-            note(welcome, "Use the button above to start a private record of your day. Choose only the details you want to keep.");
-            heading(welcome, "Your timeline");
-            note(welcome, "See when you used each app, how long you stayed and when your phone locked or unlocked.");
-            heading(welcome, "Your patterns");
-            note(welcome, "Compare days, set a daily goal and see which apps take the most time.");
-            note(welcome, "Stats stay on this phone and are excluded from backups.");
-            return;
-        }
-        LinearLayout status = row();
-        int count = Integer.bitCount(mask);
-        expand(status, Ui.label(a, count == 0 ? "Recording off"
-            : count + (count == 1 ? " category on" : " categories on"), 14, count == 0 ? Ui.AMBER : Ui.MUTED, false));
-        Button reports = Ui.button(a, "Reports & daily goal", () -> Stats.open(a));
-        status.addView(reports);
-        Ui.add(parent, status, 4);
-        if ((mask & ACCESSIBILITY) != 0 && !LimiterService.connected) {
-            note(parent, "To record app and phone activity, enable Hour Back app limiter in Accessibility.");
-            Ui.add(parent, Ui.button(a, "Open accessibility settings", () ->
-                a.startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))), 4);
-        }
-        Calendar date = selectedDay == null ? Calendar.getInstance() : (Calendar) selectedDay.clone();
-        String day = key(date);
-        dateControls(parent, date);
-        JSONObject data = Stats.day(a, day);
-        summary(parent, data, mask);
-        LinearLayout timeline = Ui.card(a);
-        Ui.add(parent, timeline, 10);
-        LinearLayout title = row();
-        expand(title, Ui.label(a, "Timeline", 19, Ui.TEXT, true));
-        title.addView(Ui.label(a, "Newest first", 13, Ui.MUTED, false));
-        Ui.add(timeline, title, 0);
-        load(timeline, day, 0, mask);
-        JSONObject times = data.optJSONObject("appTime");
-        if (times != null && times.length() > 0) appTotals(parent, times);
-        note(parent, "Times are estimates based on activity Android reports. Phone events reflect the lock screen, including swipe unlocks.");
         if (hasStats) {
             note(extra.body, "Stats stay on this device. First enabled " + DateFormat.getDateInstance().format(
                 new Date(Stats.prefs(a).getLong("started", 0))) + ".");
@@ -217,26 +213,31 @@ final class StatsView {
     }
 
     private void dateControls(LinearLayout parent, Calendar date) {
-        boolean today = key(date).equals(key(Calendar.getInstance()));
+        Calendar now = Calendar.getInstance();
+        boolean today = key(date).equals(key(now));
         LinearLayout controls = row();
-        Button prev = Ui.button(a, "‹", () -> {
+        Button prev = Ui.button(a, "", () -> {
             date.add(Calendar.DAY_OF_MONTH, -1);
             select(date);
         });
-        Button next = Ui.button(a, "›", () -> {
+        Button next = Ui.button(a, "", () -> {
             date.add(Calendar.DAY_OF_MONTH, 1);
             select(date);
         });
         next.setEnabled(!today);
         prev.setContentDescription("Previous day");
         next.setContentDescription("Next day");
-        for (Button b : new Button[]{prev, next}) {
-            b.setPadding(0,0,0,0);
-            Ui.textStyle(b, 25, false);
-        }
+        prev.setCompoundDrawables(Ui.icon(a, R.drawable.hb_forward, Ui.TEXT, 20), null, null, null);
+        prev.setRotation(180);
+        next.setCompoundDrawables(Ui.icon(a, R.drawable.hb_forward, today ? Ui.MUTED : Ui.TEXT, 20), null, null, null);
+        if (today) next.setAlpha(.45f);
+        Ui.pad(prev, 14, 0);
+        Ui.pad(next, 14, 0);
         int size = Ui.dp(a, 48);
-        String label = today ? "Today" : new SimpleDateFormat("EEE", Locale.getDefault()).format(date.getTime());
-        label += " · " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(date.getTime());
+        String skeleton = today ? "MMMd" : date.get(Calendar.YEAR) == now.get(Calendar.YEAR) ? "EMMMd" : "yMMMd";
+        Locale locale = Locale.getDefault();
+        String format = android.text.format.DateFormat.getBestDateTimePattern(locale, skeleton);
+        String label = (today ? "Today · " : "") + new SimpleDateFormat(format, locale).format(date.getTime());
         Button pick = Ui.button(a, label, () -> {
             DatePickerDialog picker = new DatePickerDialog(a, (view, year, month, dayOfMonth) -> {
                 date.set(year, month, dayOfMonth);
@@ -244,40 +245,114 @@ final class StatsView {
             }, date.get(Calendar.YEAR), date.get(Calendar.MONTH), date.get(Calendar.DAY_OF_MONTH));
             picker.getDatePicker().setMaxDate(System.currentTimeMillis());
             picker.show();
+            Backdrop.style(picker);
         });
+        pick.setContentDescription("Choose a day. " + DateFormat.getDateInstance(DateFormat.FULL).format(date.getTime()));
+        Ui.leading(pick, R.drawable.hb_calendar, Ui.MINT);
         controls.addView(prev, size, size);
+        gap(controls);
         expand(controls, pick);
+        gap(controls);
         controls.addView(next, size, size);
-        Ui.add(parent, controls, 2);
+        Ui.add(parent, controls, 12);
+        if (!today) Ui.add(parent, Ui.button(a, "Back to today", () -> {
+            today();
+            refresh.run();
+        }), 6);
     }
 
-    private void metric(LinearLayout row, String label, String value) {
+    private void metric(LinearLayout pairs, String label, String value) {
+        LinearLayout line = pairs.getChildCount() == 0 ? null : (LinearLayout) pairs.getChildAt(pairs.getChildCount() - 1);
+        if (line == null || line.getChildCount() == 2) {
+            line = row();
+            line.setGravity(Gravity.TOP);
+            Ui.add(pairs, line, 12);
+        }
         LinearLayout col = Ui.column(a);
-        Ui.add(col, Ui.label(a, value, 18, Ui.TEXT, true), 0);
-        Ui.add(col, Ui.label(a, label, 13, Ui.MUTED, false), 3);
-        expand(row, col);
+        Ui.add(col, Ui.label(a, value, 20, Ui.TEXT, true), 0);
+        Ui.add(col, Ui.label(a, label, 13, Ui.MUTED, false), 2);
+        expand(line, col);
     }
 
     private void summary(LinearLayout parent, JSONObject data, int mask) {
         LinearLayout group = Ui.card(a);
-        LinearLayout values = row();
-        if (data.has("time") || (mask & TIME) != 0) metric(values, "Screen time", duration(data.optLong("time")));
-        if (data.has("phoneLocks") || (mask & LOCKS) != 0) metric(values, "Locks", "" + data.optInt("phoneLocks"));
-        if (data.has("phoneUnlocks") || (mask & UNLOCKS) != 0) metric(values, "Unlocks", "" + data.optInt("phoneUnlocks"));
-        if (values.getChildCount() == 0 && data.optJSONObject("opens") != null) {
-            JSONObject opens = data.optJSONObject("opens");
+        Ui.add(parent, group, 10);
+        int count = Integer.bitCount(mask);
+        group.addView(Ui.badge(a, count == 0 ? "Recording off" : count + (count == 1
+            ? " category enabled" : " categories enabled"), count == 0 ? Ui.AMBER : Ui.MINT), -2, -2);
+        if (data.has("time") || (mask & TIME) != 0) {
+            long time = data.optLong("time");
+            LinearLayout line = row();
+            expand(line, Ui.label(a, "Screen time", 16, Ui.TEXT, true));
+            line.addView(Ui.label(a, duration(time), 24, Ui.MINT, true));
+            Ui.add(group, line, 6);
+            int goal = Stats.prefs(a).getInt("goal", 0);
+            if (goal > 0 && selectedDay == null) {
+                long target = goal * Limiter.MINUTE;
+                Ui.add(group, progress(a, time, target, time > target ? Ui.AMBER : Ui.MINT), 8);
+                note(group, duration(Math.abs(target - time)) + (time > target ? " over" : " left of")
+                    + " your " + Ui.duration(target) + " goal");
+            }
+        }
+        LinearLayout pairs = Ui.column(a);
+        Ui.add(group, pairs, 0);
+        JSONObject apps = data.optJSONObject("appTime");
+        JSONObject opens = data.optJSONObject("opens");
+        if (apps != null || (mask & SESSIONS) != 0) metric(pairs, "Apps used", "" + (apps == null ? 0 : apps.length()));
+        if (opens != null || (mask & OPENS) != 0) {
             int total = 0;
-            for (Iterator<String> it = opens.keys(); it.hasNext();) total += opens.optInt(it.next());
-            metric(values, "App openings", "" + total);
+            if (opens != null) for (Iterator<String> it = opens.keys(); it.hasNext();) total += opens.optInt(it.next());
+            metric(pairs, "App opens", "" + total);
         }
-        if (values.getChildCount() == 0 && data.optJSONObject("appTime") != null) {
-            metric(values, "Apps used", "" + data.optJSONObject("appTime").length());
-        }
-        if (values.getChildCount() > 0) Ui.add(group, values, 0);
+        if (data.has("phoneLocks") || (mask & LOCKS) != 0) metric(pairs, "Locks", "" + data.optInt("phoneLocks"));
+        if (data.has("phoneUnlocks") || (mask & UNLOCKS) != 0) metric(pairs, "Unlocks", "" + data.optInt("phoneUnlocks"));
         if (data.has("failedUnlocks") || (mask & FAILED) != 0)
-            note(group, "Failed unlock attempts · " + data.optInt("failedUnlocks"));
-        if (group.getChildCount() == 0) return;
-        Ui.add(parent, group, 6);
+            metric(pairs, "Failed unlocks", "" + data.optInt("failedUnlocks"));
+        if (data.has("blocked") || (mask & FOCUS) != 0) metric(pairs, "Blocked attempts", "" + data.optInt("blocked"));
+        if (data.has("finished") || (mask & ALERTS) != 0) metric(pairs, "Alerts completed", "" + data.optInt("finished"));
+        if (data.has("unlocks") || (mask & EMERGENCY) != 0)
+            metric(pairs, "Emergency unlocks", "" + (data.optJSONArray("unlocks") == null ? 0 : data.optJSONArray("unlocks").length()));
+        Button reports = Ui.button(a, "Reports & daily goal", () -> Stats.open(a));
+        Ui.leading(reports, R.drawable.hb_stats, Ui.MINT);
+        Ui.add(group, reports, 12);
+    }
+
+    static LinearLayout progress(android.content.Context context, long amount, long total, int color) {
+        LinearLayout track = new LinearLayout(context);
+        track.setBackground(Ui.background(context, Ui.line(), 4));
+        track.setWeightSum(1f);
+        View fill = new View(context);
+        fill.setBackground(Ui.background(context, color, 4));
+        float fraction = total <= 0 ? 0 : Math.max(0, Math.min(1, amount / (float) total));
+        track.addView(fill, new LinearLayout.LayoutParams(0, Ui.dp(context, 7), fraction));
+        return track;
+    }
+
+    private void breakdown(LinearLayout parent, String day, JSONObject times, int mask) {
+        LinearLayout card = Ui.card(a);
+        Ui.add(parent, card, 12);
+        LinearLayout controls = row();
+        Ui.add(card, controls, 0);
+        Button events = Ui.button(a, "Timeline", () -> {
+            if (byApp) { byApp = false; refresh.run(); }
+        });
+        Button totals = Ui.button(a, "By app", () -> {
+            if (!byApp) { byApp = true; refresh.run(); }
+        });
+        Button active = byApp ? totals : events;
+        active.setSelected(true);
+        Ui.emphasis(active);
+        expand(controls, events);
+        gap(controls);
+        expand(controls, totals);
+        if (!byApp) {
+            load(card, day, 0, mask);
+        } else if (times != null && times.length() > 0) {
+            appTotals(card, times);
+        } else {
+            note(card, (mask & SESSIONS) == 0 ? "Select App sessions and time per app in the logging menu to see a breakdown."
+                : "No app sessions recorded for this day.");
+        }
     }
 
     private static String duration(long millis) {
@@ -303,6 +378,7 @@ final class StatsView {
                 return;
             }
             timeline.removeView(message);
+            if (offset == 0) note(timeline, "Newest first");
             DateFormat clock = new SimpleDateFormat(android.text.format.DateFormat.is24HourFormat(a)
                 ? "HH:mm:ss" : "h:mm:ss a", Locale.getDefault());
             for (int i = 0; i < Math.min(PAGE, entries.size()); i++) {
@@ -358,36 +434,32 @@ final class StatsView {
         Ui.add(parent, row, 14);
     }
 
-    private void appTotals(LinearLayout parent, JSONObject times) {
+    private void appTotals(LinearLayout card, JSONObject times) {
         ArrayList<String> packages = new ArrayList<>();
-        for (Iterator<String> it = times.keys(); it.hasNext();) packages.add(it.next());
+        long total = 0;
+        for (Iterator<String> it = times.keys(); it.hasNext();) {
+            String pkg = it.next();
+            packages.add(pkg);
+            total += times.optLong(pkg);
+        }
         Collections.sort(packages, (x,y) -> Long.compare(times.optLong(y), times.optLong(x)));
-        LinearLayout apps = Ui.card(a);
-        Ui.add(parent, apps, 10);
-        Ui.add(apps, Ui.label(a, "Time by app", 19, Ui.TEXT, true), 0);
-        showApps(apps, packages, times, 0);
+        note(card, "Share of " + duration(total) + " in recorded apps");
+        showApps(card, packages, times, total, 0);
     }
 
-    private void showApps(LinearLayout apps, ArrayList<String> packages, JSONObject times, int from) {
-        long max = Math.max(1, times.optLong(packages.get(0)));
+    private void showApps(LinearLayout apps, ArrayList<String> packages, JSONObject times, long total, int from) {
         int end = Math.min(from + 8, packages.size());
         for (int i = from; i < end; i++) {
             String pkg = packages.get(i);
             long ms = times.optLong(pkg);
             activityRow(apps, pkg, Stats.name(a, pkg), "", duration(ms), Ui.TEXT);
-            LinearLayout track = row();
-            track.setBackground(Ui.background(a, Ui.BACKGROUND, 4));
-            track.setWeightSum(1f);
-            View fill = new View(a);
-            fill.setBackground(Ui.background(a, Ui.MINT, 4));
-            track.addView(fill, new LinearLayout.LayoutParams(0, Ui.dp(a, 5), ms / (float) max));
-            Ui.add(apps, track, 6);
+            Ui.add(apps, progress(a, ms, total, Ui.MINT), 6);
         }
         if (end < packages.size()) {
             Button more = Ui.button(a, "Show more apps", () -> {});
             more.setOnClickListener(v -> {
                 apps.removeView(more);
-                showApps(apps, packages, times, end);
+                showApps(apps, packages, times, total, end);
             });
             Ui.add(apps, more, 10);
         }

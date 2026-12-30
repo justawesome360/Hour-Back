@@ -5,9 +5,12 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
-import android.view.View;
+import android.view.Gravity;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
 
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
@@ -213,6 +216,16 @@ final class Stats {
     // Tie completion to the day of the first delivery. Snoozes and retries are the
     // same occurrence, even when they cross midnight. No alert titles are retained.
     static void event(Context c, String type, Signal s) {
+        event(c, type, s, s.snoozeMinutes);
+    }
+
+    static void snoozed(Context c, Signal s, long actualDelayMillis) {
+        // Totals use whole minutes. A custom date or delay does not change the quick preset.
+        long minutes = actualDelayMillis > 0 ? 1 + (actualDelayMillis - 1) / Limiter.MINUTE : 0;
+        event(c, "snooze", s, minutes);
+    }
+
+    private static void event(Context c, String type, Signal s, long snoozeMinutes) {
         SharedPreferences prefs = prefs(c);
         if (s.test || !eventEnabled(selected(c), type)) return;
         String marker = "alert" + s.id;
@@ -229,7 +242,7 @@ final class Stats {
             int count = first ? 0 : prefs.getInt(counter, 0);
             if (snoozed) {
                 if (first && !s.alarm) add(day, "reminders", 1);
-                add(day, "minutes", s.snoozeMinutes);
+                add(day, "minutes", snoozeMinutes);
                 add(day, "snoozes", 1);
                 prefs.edit().putInt(counter, count + 1).putString(marker, first ? occurrence + currentKey : last).apply();
                 flush(prefs);
@@ -253,9 +266,9 @@ final class Stats {
     }
 
     private static final class Totals {
-        long time, away;
+        long time, away, minutes;
         int locks, phoneUnlocks, failedUnlocks;
-        int blocked, reminders, completed, finished, finishedSnoozes, snoozes, minutes;
+        int blocked, reminders, completed, finished, finishedSnoozes, snoozes;
         final ArrayList<Long> unlocks = new ArrayList<>();
         final Map<String,Integer> opens = new HashMap<>();
 
@@ -271,7 +284,7 @@ final class Stats {
             finished += day.optInt("finished");
             finishedSnoozes += day.optInt("finishedSnoozes");
             snoozes += day.optInt("snoozes");
-            minutes += day.optInt("minutes");
+            minutes += day.optLong("minutes");
             JSONArray list = day.optJSONArray("unlocks");
             if (list != null) {
                 for (int i=0; i<list.length(); i++) unlocks.add(list.optLong(i));
@@ -297,6 +310,44 @@ final class Stats {
         }
     }
 
+    private static LinearLayout reportSection(Panel p, String title) {
+        LinearLayout group = Ui.card(p.a);
+        Ui.add(group, Ui.heading(p.a, title), 0);
+        Ui.add(p.box, group, 12);
+        return group;
+    }
+
+    private static void reportRow(Panel p, LinearLayout group, String label, String value) {
+        LinearLayout line = Ui.row(p.a);
+        Ui.share(line, Ui.note(p.a, label), 0);
+        line.addView(Ui.label(p.a, "  " + value, 15, Ui.TEXT, true));
+        Ui.add(group, line, 9);
+    }
+
+    private static void editGoal(Panel p, SharedPreferences prefs, int span) {
+        LinearLayout form = Ui.column(p.a);
+        Ui.pad(form, 20, 10);
+        EditText minutes = Forms.field(form, "Minutes per day", String.valueOf(prefs.getInt("goal", 0)), true);
+        minutes.setSelectAllOnFocus(true);
+        Ui.add(form, Ui.note(p.a, "Choose up to 1,440 minutes, or enter 0 to remove the goal. This goal does not block apps."), 8);
+        if ((selected(p.a) & TIME) == 0)
+            Ui.add(form, Ui.note(p.a, "Select Total screen time in the logging menu to measure your progress."), 8);
+        ScrollView scroll = new ScrollView(p.a);
+        scroll.addView(form);
+        AlertDialog dialog = new AlertDialog.Builder(p.a).setTitle("Daily screen time goal")
+            .setView(scroll).setNegativeButton("Cancel", null).setPositiveButton("Save goal", null).show();
+        Backdrop.style(dialog);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (!p.editable()) return;
+            int value = Ui.number(minutes, 0, 1440);
+            if (value < 0) return;
+            prefs.edit().putInt("goal", value).apply();
+            dialog.dismiss();
+            p.close();
+            open(p.a, span);
+        });
+    }
+
     private static void graph(Panel p, SharedPreferences prefs) {
         Calendar date = Calendar.getInstance();
         date.add(Calendar.DATE, -6);
@@ -310,20 +361,16 @@ final class Stats {
             peak = Math.max(peak, time[i]);
             date.add(Calendar.DATE, 1);
         }
-        p.heading("Last 7 days");
+        LinearLayout group = reportSection(p, "Last 7 days");
         for (int i=0; i<7; i++) {
-            LinearLayout row = new LinearLayout(p.a);
-            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-            row.addView(Ui.label(p.a, labels[i], 13, Ui.MUTED, false), Ui.dp(p.a, 48), -2);
-            LinearLayout bar = new LinearLayout(p.a);
-            bar.setWeightSum(1f);
-            bar.setBackground(Ui.background(p.a, Ui.CARD, 5));
-            View fill = new View(p.a);
-            fill.setBackground(Ui.background(p.a, i==6 ? Ui.AMBER : Ui.MINT, 5));
-            bar.addView(fill, new LinearLayout.LayoutParams(0,-1,(float)time[i]/peak));
-            row.addView(bar, new LinearLayout.LayoutParams(0,Ui.dp(p.a,10),1));
-            row.addView(Ui.label(p.a, "  " + Ui.duration(time[i]), 13, Ui.TEXT, true), Ui.dp(p.a,96), -2);
-            Ui.add(p.box,row,5);
+            LinearLayout row = Ui.row(p.a);
+            int color = i == 6 ? Ui.AMBER : Ui.MINT;
+            row.addView(Ui.label(p.a, labels[i], 13, i == 6 ? color : Ui.MUTED, i == 6), Ui.dp(p.a, 48), -2);
+            Ui.share(row, StatsView.progress(p.a, time[i], peak, color), 0);
+            TextView value = Ui.label(p.a, Ui.duration(time[i]), 13, Ui.TEXT, true);
+            value.setGravity(Gravity.END);
+            row.addView(value, Ui.dp(p.a, 88), -2);
+            Ui.add(group, row, 8);
         }
     }
 
@@ -345,57 +392,65 @@ final class Stats {
             if (date.compareTo(from)<0) comparison += day.optLong("time");
             else totals.include(day);
         }
-        p.heading(labels[span] + " · " + Ui.duration(totals.time));
-        p.text(new String[]{"Yesterday", "Last week", "Last month", "Last year"}[span]
-            + " (full period) · " + Ui.duration(comparison));
+        LinearLayout overview = reportSection(p, labels[span] + " · Screen time");
+        Ui.add(overview, Ui.label(p.a, Ui.duration(totals.time), 25, Ui.MINT, true), 4);
+        String prior = new String[]{"Yesterday", "Last week", "Last month", "Last year"}[span];
+        reportRow(p, overview, prior + (span == 0 ? "" : " (full period)"), Ui.duration(comparison));
+        Ui.add(overview, Ui.button(p.a, "Change period", () -> Backdrop.style(new AlertDialog.Builder(p.a)
+            .setTitle("Compare screen time").setItems(labels, (d,i) -> { p.close(); open(p.a, i); }).show())), 10);
+
         int goal = prefs.getInt("goal", 0);
         if (goal > 0 && span == 0) {
-            long left = goal * Limiter.MINUTE - totals.time;
-            p.text(Ui.duration(Math.abs(left)) + (left >= 0 ? " left in your goal" : " over your goal"));
+            long target = goal * Limiter.MINUTE;
+            long left = target - totals.time;
+            Ui.add(overview, StatsView.progress(p.a, totals.time, target, left < 0 ? Ui.AMBER : Ui.MINT), 12);
+            reportRow(p, overview, left < 0 ? "Over daily goal" : "Time remaining", Ui.duration(Math.abs(left)));
         }
-        p.button("Change period", () -> Backdrop.style(new AlertDialog.Builder(p.a)
-            .setTitle("Compare screen time").setItems(labels, (d,i) -> { p.close(); open(p.a, i); }).show()));
+        Button edit = Ui.button(p.a, goal == 0 ? "Set daily goal" : "Edit daily goal · " + Ui.duration(goal * Limiter.MINUTE),
+            () -> { if (p.editable()) editGoal(p, prefs, span); });
+        edit.setEnabled(!Store.get(p.a).allLocked());
+        Ui.add(overview, edit, 6);
         graph(p, prefs);
 
-        p.heading("Most opened · " + labels[span]);
+        LinearLayout popular = reportSection(p, "Most opened · " + labels[span]);
         ArrayList<String> apps = new ArrayList<>(totals.opens.keySet());
         Collections.sort(apps, (a,b) -> Integer.compare(totals.opens.get(b), totals.opens.get(a)));
         for (int i=0; i<Math.min(apps.size(), 8); i++) {
             String pkg = apps.get(i);
-            p.text(name(p.a,pkg) + " · " + totals.opens.get(pkg));
+            reportRow(p, popular, name(p.a, pkg), "" + totals.opens.get(pkg));
         }
-        if (apps.isEmpty()) p.text("No app openings recorded.");
-        p.heading("Phone activity");
-        p.text(totals.locks + " locks · " + totals.phoneUnlocks + " unlocks");
+        if (apps.isEmpty()) Ui.add(popular, Ui.note(p.a, "No app openings recorded."), 8);
+
+        LinearLayout phone = reportSection(p, "Phone activity");
+        reportRow(p, phone, "Locks", "" + totals.locks);
+        reportRow(p, phone, "Unlocks", "" + totals.phoneUnlocks);
         if (totals.failedUnlocks > 0 || (selected(p.a) & FAILED) != 0)
-            p.text("Failed unlock attempts · " + totals.failedUnlocks);
-        p.heading("Focus");
-        p.text(totals.blocked + " blocked attempts");
-        p.text(Ui.duration(totals.away) + " voluntarily away from limited apps");
-        p.text("Time in other apps while a limiter is enabled and no block is active.");
-        p.heading("Reminders and alarms");
+            reportRow(p, phone, "Failed unlock attempts", "" + totals.failedUnlocks);
+
+        LinearLayout focus = reportSection(p, "Focus");
+        reportRow(p, focus, "Blocked attempts", "" + totals.blocked);
+        reportRow(p, focus, "Time away", Ui.duration(totals.away));
+        Ui.add(focus, Ui.note(p.a, "Time in other apps while a limiter is enabled and no block is active."), 8);
+
+        LinearLayout alerts = reportSection(p, "Reminders and alarms");
         if (totals.reminders > 0) {
-            p.text(totals.completed + " of " + totals.reminders + " reminders completed · "
-                + Math.round(100f * totals.completed / totals.reminders) + "%");
-        } else p.text("No reminders recorded.");
-        if (totals.finished > 0) p.text(String.format(Locale.getDefault(),
-            "%.1f snoozes per completed reminder or alarm", (double)totals.finishedSnoozes / totals.finished));
-        p.text(totals.snoozes + " snoozes · " + totals.minutes + " minutes");
-        p.heading("Hour Back emergency unlocks · " + totals.unlocks.size());
+            reportRow(p, alerts, "Reminders completed", totals.completed + " of " + totals.reminders);
+            int percent = Math.round(100f * totals.completed / totals.reminders);
+            Ui.add(alerts, StatsView.progress(p.a, totals.completed, totals.reminders, Ui.MINT), 8);
+            Ui.add(alerts, Ui.note(p.a, percent + "% completed"), 4);
+        } else Ui.add(alerts, Ui.note(p.a, "No reminders recorded."), 8);
+        if (totals.finished > 0) reportRow(p, alerts, "Snoozes per completed alert",
+            String.format(Locale.getDefault(), "%.1f", (double)totals.finishedSnoozes / totals.finished));
+        reportRow(p, alerts, "Snoozes", "" + totals.snoozes);
+        reportRow(p, alerts, "Time snoozed", totals.minutes + " min");
+
+        LinearLayout emergency = reportSection(p, "Emergency unlocks · " + totals.unlocks.size());
         Collections.sort(totals.unlocks, Collections.reverseOrder());
         DateFormat dates = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT);
         for (int i=0; i<Math.min(20, totals.unlocks.size()); i++) {
-            p.text(dates.format(new Date(totals.unlocks.get(i))));
+            Ui.add(emergency, Ui.note(p.a, dates.format(new Date(totals.unlocks.get(i)))), 8);
         }
-        p.heading("Daily screen-time goal");
-        EditText minutes = Forms.field(p.box, "Minutes per day (0 for no goal)", String.valueOf(goal), true);
-        p.edit("Save goal", () -> {
-            int value = Ui.number(minutes, 0, 1440);
-            if (value < 0) return;
-            prefs.edit().putInt("goal", value).apply();
-            p.close();
-            open(p.a);
-        });
+        if (totals.unlocks.size() > 20) Ui.add(emergency, Ui.note(p.a, "Showing the 20 most recent unlocks."), 8);
     }
 
     static boolean restore(Context c, JSONObject snapshot) {

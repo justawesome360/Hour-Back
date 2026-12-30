@@ -55,7 +55,10 @@ final class AlertOptions {
 
         void expand(boolean open) {
             setVisibility(open ? VISIBLE : GONE);
-            toggle.setText(name + (open ? "  −" : "  ＋"));
+            toggle.setText(name);
+            toggle.setGravity(android.view.Gravity.CENTER_VERTICAL | android.view.Gravity.START);
+            Ui.arrow(toggle, open);
+            toggle.setContentDescription(name + (open ? ", expanded" : ", collapsed"));
         }
     }
 
@@ -102,27 +105,27 @@ final class AlertOptions {
         return false;
     }
 
-    AlertOptions(Activity context, LinearLayout form, Signal current, boolean alarm) {
+    AlertOptions(Activity context, LinearLayout form, LinearLayout repeatGroup, Signal current, boolean alarm) {
         this.context = context;
         this.alarm = alarm;
         store = Store.get(context);
         initial = current == null ? new Signal() : current;
         Signal s = initial;
         int repeatMode = AlertSchedule.editorMode(s);
-        repeat = spinner(form, "Repeat", AlertSchedule.MODES, repeatMode);
+        repeat = spinner(repeatGroup, "Repeat", AlertSchedule.MODES, repeatMode);
         LinearLayout minuteFields = Ui.column(context);
         interval = field(minuteFields, "Minutes between repeats", repeatMode == AlertSchedule.CUSTOM
             ? String.valueOf(s.interval) : "1", true);
-        Ui.add(form, minuteFields, 0);
+        Ui.add(repeatGroup, minuteFields, 0);
         LinearLayout hourFields = Ui.column(context);
         intervalHours = field(hourFields, "Hours between repeats", repeatMode == AlertSchedule.HOURS
             ? String.valueOf(s.interval / 60) : "1", true);
-        Ui.add(form, hourFields, 0);
+        Ui.add(repeatGroup, hourFields, 0);
         LinearLayout timing = Ui.column(context);
         if (!alarm) {
             afterCompletion = check(timing, "Repeat after completion", s.afterCompletion);
             hint(timing, "Start the interval when you confirm completion. Leave this off to keep the original schedule.");
-            Ui.add(form, timing, 0);
+            Ui.add(repeatGroup, timing, 0);
         }
         repeat.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onNothingSelected(AdapterView<?> parent) {}

@@ -28,7 +28,9 @@ final class AlertPanel {
         this.store = Store.get(context);
         this.signal = signal;
         view = Ui.card(context);
-        Ui.add(view, Ui.label(context, signal.alarm ? "Alarm" : "Reminder", 13, Ui.MINT, true), 0);
+        TextView type = Ui.label(context, signal.alarm ? "Alarm" : "Reminder", 15, Ui.MINT, true);
+        Ui.leading(type, signal.alarm ? R.drawable.hb_alarm : R.drawable.hb_bell, Ui.MINT);
+        Ui.add(view, type, 0);
         Ui.add(view, Ui.label(context, signal.title, 23, Ui.TEXT, true), 4);
         status = Ui.label(context, "", 15, Ui.MUTED, false);
         Ui.add(view, status, 6);
@@ -72,7 +74,7 @@ final class AlertPanel {
                 }
             }));
         if (scan != null) Ui.add(challenge, scan, 4);
-        complete = Ui.button(context, "Completed", () -> {
+        complete = Ui.primary(context, "Completed", () -> {
             long now = System.currentTimeMillis();
             if (signal.canComplete(now)) {
                 Alerts.complete(context, signal);
@@ -96,7 +98,7 @@ final class AlertPanel {
             update();
             onAction.run();
         });
-        Ui.add(view, complete, 0);
+        Ui.add(view, complete, 8);
         cancel = Ui.button(context, "Cancel", () -> {
             signal.cancelCompletion();
             Alerts.schedule(context, signal);
@@ -105,7 +107,7 @@ final class AlertPanel {
             update();
             onAction.run();
         });
-        Ui.add(view, cancel, 0);
+        Ui.add(view, cancel, 5);
         if (overlay || signal.challenge == Signal.QR) {
             Ui.add(view, Ui.button(context, "Emergency unlock", () -> Emergency.request(context)), 4);
         }

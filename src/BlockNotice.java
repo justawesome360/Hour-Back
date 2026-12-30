@@ -5,7 +5,9 @@ import org.json.JSONObject;
 
 /** Live state for one continuous block. The limiter owns the saved preference. */
 final class BlockNotice {
-    private static final int DEFAULT = -1;
+    // Keep the original wire values. A saved 1 meant a one-off chime in 2.7.
+    // It now means to use the saved alert, falling back to that same chime.
+    private static final int DEFAULT = -1, MUTE = 0, NOTIFY = 1;
     // A delayed wakeup can still be useful. Never sound an old timer hours later.
     private static final long MAX_LATE = 5 * Limiter.MINUTE;
     private int override = DEFAULT;
@@ -22,13 +24,14 @@ final class BlockNotice {
     }
 
     int mode(Limiter rule) {
-        return override == DEFAULT ? rule.endMode : override;
+        if (override == NOTIFY) return rule.alertMode();
+        return override == MUTE ? Limiter.END_OFF : rule.endMode;
     }
 
     void toggle(Limiter rule) {
         // Second tap restores the saved choice, including a timed alarm.
         if (override != DEFAULT) override = DEFAULT;
-        else override = rule.endMode == Limiter.END_OFF ? Limiter.END_CHIME : Limiter.END_OFF;
+        else override = rule.endMode == Limiter.END_OFF ? NOTIFY : MUTE;
     }
 
     // Called after refreshing every source of blocking, so an overlapping
@@ -64,7 +67,7 @@ final class BlockNotice {
         clear();
         long saved = item.optLong("noticeAt", 0);
         int choice = item.optInt("noticeOverride", DEFAULT);
-        if (saved > 0 && (choice == DEFAULT || choice == Limiter.END_CHIME || choice == Limiter.END_OFF)) {
+        if (saved > 0 && (choice == DEFAULT || choice == NOTIFY || choice == MUTE)) {
             at = saved;
             override = choice;
         }

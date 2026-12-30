@@ -5,6 +5,7 @@ import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.provider.Settings;
 import android.util.Log;
 import android.widget.Toast;
 
@@ -21,10 +22,21 @@ public final class BlockEnds extends BroadcastReceiver {
         if (store.limiters.get(rule.id) != rule || !rule.blocked(System.currentTimeMillis())) return;
         rule.notice.toggle(rule);
         store.saveLimiters();
-        if (mode(store, rule) != Limiter.END_OFF && !Alerts.exactAllowed(store.context)) {
-            Toast.makeText(store.context, "Alert set. Allow Alarms & reminders for precise timing while asleep.",
-                Toast.LENGTH_LONG).show();
-        }
+        if (mode(store, rule) == Limiter.END_OFF) return;
+        // Don't launch Settings on top of a running block. The limiter editor
+        // offers the permission buttons even if automatic alerts are off.
+        Context context = store.context;
+        String warning = null;
+        boolean configured = rule.hasEndAlert();
+        if (configured && (rule.endNotification || rule.endOnLock) && !Alerts.notificationsAllowed(context))
+            warning = "Allow notifications for the message.";
+        else if (configured && rule.endPopup && !Settings.canDrawOverlays(context))
+            warning = "Allow display over other apps for the popup.";
+        else if (configured && rule.endOnLock && !Alerts.fullScreenAllowed(context))
+            warning = "Allow full-screen alerts for the lock screen.";
+        else if (!Alerts.exactAllowed(context))
+            warning = "Allow Alarms & reminders for precise timing while asleep.";
+        if (warning != null) Toast.makeText(context, "Alert set. " + warning, Toast.LENGTH_LONG).show();
     }
 
     // All callers are on the main thread. A receiver and the foreground tick
@@ -65,9 +77,9 @@ public final class BlockEnds extends BroadcastReceiver {
             alert.title = rule.title;
             alert.endSeconds = rule.endSeconds;
             alert.endPlays = rule.endPlays;
-            alert.endSound = rule.endMode == Limiter.END_OFF ? "" : rule.endSound;
+            alert.endSound = rule.hasEndAlert() ? rule.endSound : "";
         }
-        if (rule.endMode == Limiter.END_OFF || (!rule.endNotification && !rule.endPopup)) return;
+        if (!rule.hasEndAlert() || (!rule.endNotification && !rule.endPopup)) return;
         if (!alert.endNotification && !alert.endPopup) alert.endDismissSeconds = rule.endDismissSeconds;
         else if (alert.endDismissSeconds == 0 || rule.endDismissSeconds == 0) alert.endDismissSeconds = 0;
         else alert.endDismissSeconds = Math.max(alert.endDismissSeconds, rule.endDismissSeconds);

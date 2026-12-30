@@ -21,13 +21,13 @@ final class SettingsExtras {
         Ui.init(context);
     }
 
-    static void add(MainActivity activity, LinearLayout parent, LinearLayout advanced) {
-        LinearLayout looks = section(parent, "Appearance");
-        change(looks, "Theme, colors and sizing", () -> Appearance.show(activity));
-        LinearLayout custom = section(advanced, "Fonts and popup buttons");
+    static void add(MainActivity activity, SettingsIndex index) {
+        LinearLayout custom = index.group(R.drawable.hb_tune, "Fonts and popup buttons",
+            "Import a font or reorder actions", "text appearance launcher arrange TTF OTF");
         change(custom, "Import a font · TTF or OTF", () -> LocalFont.choose(activity));
         change(custom, "Arrange popup buttons", () -> Appearance.arrange(activity));
-        LinearLayout data = section(advanced, "Local backups");
+        LinearLayout data = index.group(R.drawable.hb_backup, "Local backups",
+            "Export, import and restore", "ZIP auto save automatic backup settings");
         boolean enabled = Ui.preferences(activity).getBoolean("auto_backup", true);
         CheckBox automatic = Forms.check(data, "Back up when leaving Hour Back", enabled);
         automatic.setEnabled(!Store.get(activity).allLocked());
@@ -45,13 +45,17 @@ final class SettingsExtras {
         change(data, "Import settings", () -> Backups.choose(activity, false));
         change(data, "Restore local backup", () -> Backups.list(activity));
 
-        Ui.add(advanced, Ui.button(activity, "Permission diagnostics", () -> diagnostics(activity)), 4);
+
     }
 
     static void about(MainActivity activity, LinearLayout parent) {
-        LinearLayout about = section(parent, "Hour Back 2.7.0");
+        LinearLayout about = parent;
         Ui.add(about, Ui.button(activity, "What’s new", () -> {
-            String notes = "2.7.0\nChoose a sound, chime count, notification or lock-screen popup when a block ends. " +
+            String notes = "2.8.0\nChoose Customize alert in a limiter to save your sound and message. " +
+                "Leave Notify after every block off to use it only when you tap Notify for this block.\n\n" +
+                "The new layout keeps tabs at the bottom. Find a setting by name, check the time left on your limits, " +
+                "and browse Stats by timeline or app.\n\n" +
+                "2.7.0\nChoose a sound, chime count, notification or lock-screen popup when a block ends. " +
                 "Try More snooze options for a delay, an exact date and time or a saved preset. " +
                 "Completed reminders and alarms now stay crossed out in their tabs. Uncheck one to schedule it again.\n\n" +
                 "2.6.0\nTap Notify when this timer is complete on a blocker for a one-time chime. " +
@@ -92,13 +96,6 @@ final class SettingsExtras {
         }
     }
 
-    private static LinearLayout section(LinearLayout parent, String title) {
-        LinearLayout card = Ui.card(parent.getContext());
-        Ui.add(card, Ui.label(parent.getContext(), title, 18, Ui.TEXT, true), 0);
-        Ui.add(parent, card, 12);
-        return card;
-    }
-
     private static void change(LinearLayout parent, String label, Runnable action) {
         Context context = parent.getContext();
         Button button = Ui.button(context, label, () -> {
@@ -137,7 +134,7 @@ final class SettingsExtras {
         return area;
     }
 
-    private static void diagnostics(MainActivity activity) {
+    static void diagnostics(MainActivity activity) {
         LinearLayout items = Ui.column(activity);
         Uri app = Uri.fromParts("package", activity.getPackageName(), null);
         Runnable appInfo = () -> open(activity, new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app));

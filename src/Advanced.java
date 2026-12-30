@@ -14,6 +14,7 @@ final class Advanced {
 
     final LinearLayout body;
     private final Button header;
+    private final android.widget.TextView details;
     private final String summary;
     private final Listener listener;
 
@@ -26,6 +27,7 @@ final class Advanced {
         this.summary = summary;
         this.listener = listener;
         LinearLayout group = Ui.column(context);
+        group.setBackground(Ui.surface(context, Backdrop.cardColor(context, false), Ui.line(), 16));
         Ui.add(parent, group, 12);
         body = Ui.column(context);
         header = Ui.button(context, "", () -> {
@@ -39,9 +41,15 @@ final class Advanced {
         int inset = Ui.dp(context, 12);
         header.setPadding(inset, inset, inset, inset);
         header.setMinHeight(Ui.dp(context, 48));
-        header.setBackground(Ui.background(context, Ui.CARD, 12));
+        header.setBackground(Ui.touch(context, 0, 16));
+        Ui.leading(header, R.drawable.hb_tune, Ui.MINT);
         Ui.add(group, header, 0);
-        Ui.add(group, Ui.label(context, summary, 13, Ui.MUTED, false), 4);
+        details = Ui.label(context, summary, 13, Ui.MUTED, false);
+        details.setPadding(inset, 0, inset, inset);
+        details.setOnClickListener(v -> header.performClick());
+        details.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        Ui.add(group, details, 0);
+        body.setPadding(inset, 0, inset, inset);
         Ui.add(group, body, 0);
         toggle(expanded);
     }
@@ -69,10 +77,25 @@ final class Advanced {
         field.invalidate();
     }
 
+    private boolean manual, filtering;
+
+    void filter(boolean show) {
+        filtering = show;
+        header.setVisibility(show ? View.GONE : View.VISIBLE);
+        details.setVisibility(show ? View.GONE : View.VISIBLE);
+        display(manual || show);
+    }
+
     private void toggle(boolean expanded) {
-        body.setVisibility(expanded ? View.VISIBLE : View.GONE);
-        header.setText((expanded ? "−   " : "+   ") + "Advanced features");
-        header.setContentDescription("Advanced features, " + (expanded ? "expanded" : "collapsed") + ". " + summary);
+        manual = expanded;
+        display(expanded || filtering);
         if (listener != null) listener.changed(expanded);
+    }
+
+    private void display(boolean expanded) {
+        body.setVisibility(expanded ? View.VISIBLE : View.GONE);
+        header.setText("Advanced features");
+        Ui.arrow(header, expanded);
+        header.setContentDescription("Advanced features, " + (expanded ? "expanded" : "collapsed") + ". " + summary);
     }
 }

@@ -36,7 +36,10 @@ final class Limiter {
     long usedMillis;
     long blockUntil;
     long pauseUntil;
+    // endMode is the automatic choice, as in 2.7. When automatic alerts
+    // are off, endPreset holds the user's sound choice for a one-off alert.
     int endMode = END_OFF;
+    int endPreset = END_OFF;
     int endSeconds = DEFAULT_END_SECONDS;
     String endSound = "";
     int endPlays;
@@ -85,6 +88,18 @@ final class Limiter {
     private long launchUntil;
     private String warning;
     private long intendedMillis;
+
+    boolean hasEndAlert() { return endMode != END_OFF || endPreset != END_OFF; }
+
+    int alertMode() {
+        if (endMode != END_OFF) return endMode;
+        return endPreset == END_OFF ? END_CHIME : endPreset;
+    }
+
+    void setEndAlert(int mode, boolean automatic) {
+        endMode = automatic ? mode : END_OFF;
+        endPreset = automatic ? END_OFF : mode;
+    }
 
     boolean paused(long now) {
         return enabled && pauseUntil > now;
@@ -348,8 +363,9 @@ final class Limiter {
 
     // An edit cannot reset usage just by changing a label, package or display option.
     void inheritProgress(Limiter previous, long now) {
-        if (endMode == previous.endMode && endSeconds == previous.endSeconds
-                && endPlays == previous.endPlays && endSound.equals(previous.endSound)) {
+        // A one-off opt-in follows edits to its saved preset within this block.
+        if (endMode == previous.endMode && (endMode == END_OFF || endSeconds == previous.endSeconds
+                && endPlays == previous.endPlays && endSound.equals(previous.endSound))) {
             notice.copyFrom(previous.notice);
         } else {
             notice.clear();

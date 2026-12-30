@@ -25,7 +25,7 @@ public final class BlockEndActivity extends Activity {
         LinearLayout panel = Ui.card(c);
         Ui.add(panel, Ui.label(c, title, 22, Ui.MINT, true), 0);
         Ui.add(panel, Ui.label(c, BlockSoundService.text(), 16, Ui.TEXT, false), 10);
-        Ui.add(panel, Ui.button(c, "OK, got it", () -> BlockSoundService.acknowledge(c, token)), 12);
+        Ui.add(panel, Ui.primary(c, "OK, got it", () -> BlockSoundService.acknowledge(c, token)), 12);
         return panel;
     }
 

@@ -310,7 +310,7 @@ final class LimitOptions {
             .put("intentional", rule.intentional).put("delay", rule.delayMinutes)
             .put("warnings", formatWarnings(rule.warningSeconds))
             .put("countdownStart", rule.countdownStart).put("countdownEnd", rule.countdownEnd)
-            .put("endMode", rule.endMode).put("endSeconds", rule.endSeconds)
+            .put("endMode", rule.endMode).put("endPreset", rule.endPreset).put("endSeconds", rule.endSeconds)
             .put("endPlays", rule.endPlays).put("endNotification", rule.endNotification)
             .put("endPopup", rule.endPopup).put("endOnLock", rule.endOnLock)
             .put("endWake", rule.endWake).put("endDismiss", rule.endDismissSeconds)
@@ -350,10 +350,16 @@ final class LimitOptions {
         if (mode instanceof Integer && (int) mode >= Limiter.END_OFF && (int) mode <= Limiter.END_REPEAT
                 && duration instanceof Integer && (int) duration >= 1 && (int) duration <= Limiter.MAX_END_SECONDS) {
             rule.endMode = (int) mode;
+            Object preset = data.opt("endPreset");
+            if (rule.endMode == Limiter.END_OFF && preset instanceof Integer
+                    && (int) preset >= Limiter.END_CHIME && (int) preset <= Limiter.END_REPEAT) {
+                rule.endPreset = (int) preset;
+            }
             rule.endSeconds = (int) duration;
+            int configured = rule.alertMode();
             Object plays = data.opt("endPlays"), dismiss = data.opt("endDismiss");
             if (plays instanceof Integer && (int) plays > 0 && (int) plays <= 9999
-                    && (rule.endMode == Limiter.END_REPEAT || rule.endMode == Limiter.END_ALARM && (int) plays == 1)) {
+                    && (configured == Limiter.END_REPEAT || configured == Limiter.END_ALARM && (int) plays == 1)) {
                 rule.endPlays = (int) plays;
             }
             if (dismiss instanceof Integer && (int) dismiss >= 0 && (int) dismiss <= 3600) {

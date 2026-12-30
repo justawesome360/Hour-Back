@@ -311,6 +311,7 @@ final class Alerts {
     }
 
     static boolean snoozeUntil(Context context, Signal signal, long dueAt) {
+        long requestedAt = System.currentTimeMillis();
         if (!exactAllowed(context) || signal.state != Signal.FIRED || !signal.canSnooze() || dueAt <= System.currentTimeMillis()
             || Store.get(context).signals.get(signal.id) != signal) {
             return false;
@@ -334,7 +335,7 @@ final class Alerts {
             signal.confirmAt = previousConfirmation;
             return false;
         }
-        if (!signal.test) Stats.event(context, "snooze", signal);
+        if (!signal.test) Stats.snoozed(context, signal, dueAt - requestedAt);
         Store.get(context).saveSignals();
         manager(context).cancel(NOTIFICATION_TAG, signal.id);
         changed(context);

@@ -42,6 +42,19 @@ public final class BlockNoticeTest {
         assert r.count("reader", MINUTE, t + 2 * MINUTE);
         assert tick(r, t + 2 * MINUTE) == END_OFF && r.notice.at == 0;
         assert tick(r, t + 3 * MINUTE) == END_OFF;
+        // Editing a manual alert during an active one-off updates this alert
+        // without switching on any later block.
+        r = block(t, END_OFF);
+        r.notice.toggle(r);
+        assert tick(r, t + 1) == END_OFF;
+        Limiter edited = Store.copy(r);
+        edited.setEndAlert(END_ALARM, false);
+        edited.endSound = "content://example/bell";
+        edited.endSeconds = 12;
+        edited.inheritProgress(r, t + 2);
+        assert edited.notice.mode(edited) == END_ALARM;
+        assert tick(edited, t + MINUTE) == END_ALARM;
+        assert edited.notice.mode(edited) == END_OFF;
         for (int mode : new int[]{END_CHIME, END_ALARM, END_REPEAT}) {
             r = block(t, mode);
             assert r.notice.at == t + MINUTE;

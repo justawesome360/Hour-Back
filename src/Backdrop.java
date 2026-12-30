@@ -176,6 +176,24 @@ final class Backdrop {
     }
 
     static void style(Dialog dialog) {
+        if (dialog instanceof AlertDialog) {
+            AlertDialog alert = (AlertDialog) dialog;
+            Context c = dialog.getContext();
+            if (alert.getWindow() != null) {
+                alert.getWindow().setBackgroundDrawable(Ui.surface(c, Ui.CARD, Ui.line(), 22));
+                int width = Math.min(c.getResources().getDisplayMetrics().widthPixels - Ui.dp(c, 24), Ui.dp(c, 560));
+                alert.getWindow().setLayout(width, -2);
+                alert.getWindow().getDecorView().setClipToOutline(true);
+            }
+            for (int id : new int[]{AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL}) {
+                Button button = alert.getButton(id);
+                if (button == null) continue;
+                button.setAllCaps(false);
+                button.setLetterSpacing(0);
+                button.setTextColor(id == AlertDialog.BUTTON_POSITIVE ? Ui.MINT : id == AlertDialog.BUTTON_NEUTRAL ? Ui.AMBER : Ui.MUTED);
+                Ui.textStyle(button, 15, id == AlertDialog.BUTTON_POSITIVE);
+            }
+        }
         View content = dialog.findViewById(android.R.id.content);
         if (content != null) {
             apply(content);
@@ -388,9 +406,7 @@ final class Backdrop {
         void appearance(LinearLayout parent, Runnable changed, Guard guard) {
             SharedPreferences prefs = settings(activity);
             String photo = prefs.getString(PHOTO, "");
-            LinearLayout card = Ui.card(activity);
-            Ui.add(parent, card, 12);
-            Ui.add(card, Ui.label(activity, "Background", 18, Ui.TEXT, true), 0);
+            LinearLayout card = parent;
             Button choose = Ui.button(activity, photo.isEmpty() ? "Choose photo" : "Change photo", () -> {
                 if (guard.canEdit()) {
                     pick(id -> {

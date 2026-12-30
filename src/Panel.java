@@ -1,6 +1,10 @@
 package com.justawesome360.comingsoon;
 
 import android.app.Activity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.graphics.drawable.Drawable;
+import android.content.pm.PackageManager;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -66,11 +70,19 @@ final class Panel {
         int h=Ui.dp(a,16);
         layout.setPadding(h,0,h,0);
         EditText search=Ui.field(a,"",false);
-        search.setHint("Search");
+        boolean apps = title.equals("Choose apps");
+        search.setHint(apps ? "Search apps" : "Search");
+        Ui.leading(search, R.drawable.hb_search, Ui.MUTED);
         Ui.add(layout,search,4);
+        TextView summary = Ui.note(a,"");
+        Ui.add(layout, summary, 8);
+        Runnable count = () -> summary.setText(chosen.size() + " selected");
+        count.run();
         ListView list=new ListView(a);
         list.setChoiceMode(ListView.CHOICE_MODE_MULTIPLE);
-        layout.addView(list,new LinearLayout.LayoutParams(-1,Ui.dp(a,320)));
+        int height = Math.min(Ui.dp(a,380), a.getResources().getDisplayMetrics().heightPixels / 2);
+        layout.addView(list,new LinearLayout.LayoutParams(-1,height));
+        Map<String, Drawable> icons = new HashMap<>();
         ArrayList<String> ids=new ArrayList<>();
         Runnable filter=()->{
             String q=search.getText().toString().toLowerCase(Locale.ROOT);
@@ -82,11 +94,40 @@ final class Panel {
                 }
             }
             list.clearChoices();
-            list.setAdapter(new ArrayAdapter<>(a,android.R.layout.simple_list_item_multiple_choice,names));
+            list.setAdapter(new ArrayAdapter<String>(a,android.R.layout.simple_list_item_multiple_choice,names){
+                @Override public View getView(int position,View recycled,ViewGroup parent) {
+                    CheckedTextView row = (CheckedTextView)super.getView(position,recycled,parent);
+                    row.setTextColor(Ui.TEXT);
+                    Ui.textStyle(row,15,false);
+                    row.setCheckMarkTintList(android.content.res.ColorStateList.valueOf(Ui.MINT));
+                    row.setSingleLine(false);
+                    row.setMaxLines(3);
+                    row.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    if (apps) {
+                        String id = ids.get(position);
+                        if (!icons.containsKey(id)) {
+                            try {
+                                Drawable icon = a.getPackageManager().getApplicationIcon(id).mutate();
+                                int size = Ui.dp(a,28);
+                                icon.setBounds(0,0,size,size);
+                                icons.put(id,icon);
+                            } catch (PackageManager.NameNotFoundException | SecurityException unavailable) {
+                                icons.put(id,Ui.icon(a,R.drawable.hb_apps,Ui.MUTED,28));
+                            }
+                        }
+                        row.setCompoundDrawablePadding(Ui.dp(a,12));
+                        row.setCompoundDrawablesRelative(icons.get(id),null,null,null);
+                    }
+                    return row;
+                }
+            });
+            if(ids.isEmpty()) summary.setText("No matches · " + chosen.size() + " selected");
+            else count.run();
             for(int i=0;i<ids.size();i++) if(chosen.contains(ids.get(i))) list.setItemChecked(i,true);
         };
         list.setOnItemClickListener((parent,v,i,id)->{
             if(list.isItemChecked(i)) chosen.add(ids.get(i)); else chosen.remove(ids.get(i));
+            count.run();
         });
         search.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence s,int start,int count,int after){}

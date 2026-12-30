@@ -18,8 +18,7 @@ final class Rewards {
     }
     static void settings(Activity a,LinearLayout content,Runnable refresh) {
         Panel panel=new Panel(a,"Time bank");
-        LinearLayout card=Ui.card(a);
-        Ui.add(content,card,12);
+        LinearLayout card=content;
         CheckBox on=Forms.check(card,"Enable time bank and task rewards",enabled(a));
         on.setEnabled(!Store.get(a).allLocked());
         on.setOnClickListener(v->{

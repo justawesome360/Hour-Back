@@ -3,9 +3,9 @@
     <string name="limiter_access_description">Uses app identifiers and launcher window announcements to enforce your limits. During blocks it returns you Home and displays your controls. If enabled in Stats, it records app activity and phone locks and unlocks on this device. It does not inspect screen contents.</string>
     <style name="HourBackTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#87E5BC</item>
-        <item name="android:windowBackground">#101815</item>
-        <item name="android:statusBarColor">#101815</item>
-        <item name="android:navigationBarColor">#101815</item>
+        <item name="android:colorAccent">#73E3C2</item>
+        <item name="android:windowBackground">#0D161A</item>
+        <item name="android:statusBarColor">#0D161A</item>
+        <item name="android:navigationBarColor">#0D161A</item>
     </style>
 </resources>

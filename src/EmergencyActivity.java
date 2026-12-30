@@ -110,6 +110,8 @@ public final class EmergencyActivity extends Activity {
         challenge.setTypeface(Typeface.MONOSPACE);
         challenge.setTextIsSelectable(false);
         challenge.setGravity(Gravity.CENTER);
+        challenge.setBackground(Ui.surface(this, Ui.CARD, Ui.line(), 16));
+        Ui.pad(challenge, 14, 16);
         Ui.add(form, challenge, 20);
         EditText entry = Ui.field(this, "", false);
         entry.setHint(type==2?"Answer":"Type the text above");
@@ -139,7 +141,7 @@ public final class EmergencyActivity extends Activity {
         EditText reason=change || !prefs.getBoolean("keepEmergencyHistory",true) ? null
             : Forms.field(form,"Reason (optional, saved locally)","",false);
         String label=change?"Save requirement":"Unlock now";
-        android.widget.Button submit=Ui.button(this,label,()->{
+        android.widget.Button submit=Ui.primary(this,label,()->{
             if (length != store.challengeLength || type!=prefs.getInt("challengeType",0) || (change && store.allLocked())) {
                 toast("Settings changed. Please try again.");
                 finish();
@@ -201,7 +203,7 @@ public final class EmergencyActivity extends Activity {
                 }
             }.run();
         }
-        Ui.add(form, Ui.button(this, "Cancel", this::finish), 0);
+        Ui.add(form, Ui.button(this, "Cancel", this::finish), 6);
         setContentView(scroll);
     }
 

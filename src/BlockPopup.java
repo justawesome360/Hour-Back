@@ -33,7 +33,7 @@ import java.util.concurrent.Executors;
 
 final class BlockPopup {
     private static final ExecutorService ICONS = Executors.newSingleThreadExecutor();
-    private static final String NOTIFY_AT_END = "Notify when this timer is complete";
+    private static final String NOTIFY_AT_END = "Notify for this block";
     private final LimiterService service;
     private final Store store;
     private final Context host;
@@ -51,6 +51,7 @@ final class BlockPopup {
     private Limiter limiter;
     private TextView time;
     private Button endAlert;
+    private TextView endSummary;
     private TextView timer;
     private Button openExit;
     private Button emergencyExit;
@@ -101,6 +102,7 @@ final class BlockPopup {
         limiter = null;
         time = null;
         endAlert = null;
+        endSummary = null;
         edit = pause = disable = null;
     }
 
@@ -124,18 +126,14 @@ final class BlockPopup {
 
     private void updateEndAlert() {
         if (endAlert == null) return;
-        int mode = BlockEnds.mode(store, limiter);
-        String label;
-        switch (mode) {
-            case Limiter.END_CHIME: label = "Chime on · Cancel for this block"; break;
-            case Limiter.END_ALARM: label = "Alarm on · Cancel for this block"; break;
-            case Limiter.END_REPEAT: label = "Repeating chime · Cancel for this block"; break;
-            default: label = NOTIFY_AT_END;
-        }
-        if (!label.contentEquals(endAlert.getText())) {
-            endAlert.setText(label);
-            endAlert.setTextColor(mode == Limiter.END_OFF ? Ui.TEXT : Ui.MINT);
-        }
+        boolean on = (preview ? limiter.endMode : BlockEnds.mode(store, limiter)) != Limiter.END_OFF;
+        String label = on ? "Cancel for this block" : NOTIFY_AT_END;
+        if (label.contentEquals(endAlert.getText())) return;
+        String summary = (on ? "Alert on" : "Alert off") + " · " + BlockEndOptions.summary(limiter);
+        endSummary.setText(summary);
+        endSummary.setTextColor(on ? Ui.MINT : Ui.MUTED);
+        endAlert.setText(label);
+        endAlert.setContentDescription(label + ". " + summary);
     }
 
     void show(Limiter rule, boolean settings) {
@@ -212,17 +210,22 @@ final class BlockPopup {
         scroll.setAlpha(1 - transparency / 100f);
         scroll.addView(card);
         time = Ui.label(themed, preview ? "Preview · " + rule.blockMinutes + " min block" : "", 15, Ui.MINT, true);
+        Ui.leading(time, R.drawable.hb_limits, Ui.MINT);
         Ui.add(card, time, 0);
         Ui.add(card, Ui.label(themed, rule.title, 22, Ui.TEXT, true), 4);
         // Keep this next to the timer, above custom images and the app grid.
         // A one-block sound choice never changes a locked limiter's rules.
         if (!settings) {
-            endAlert = control(card, NOTIFY_AT_END, () -> {
+            endSummary = Ui.note(themed, "");
+            Ui.leading(endSummary, R.drawable.hb_bell, Ui.MINT);
+            Ui.add(card, endSummary, 8);
+            endAlert = control(card, "", () -> {
                 if (dialog != next || store.limiters.get(rule.id) != rule
                         || !rule.blocked(System.currentTimeMillis())) return;
                 BlockEnds.toggle(store, rule);
                 updateEndAlert();
             });
+            updateEndAlert();
             endAlert.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         }
         boolean timed = !preview && !settings && rule.autoLock && Build.VERSION.SDK_INT >= 28;
@@ -238,7 +241,7 @@ final class BlockPopup {
         for (String action : Appearance.order(host)) {
             switch (action) {
                 case "dismiss":
-                    Ui.add(card, Ui.button(themed, settings ? "Continue to Settings" : "Dismiss", next::cancel), 6);
+                    Ui.add(card, Ui.primary(themed, settings ? "Continue to Settings" : "Dismiss", next::cancel), 9);
                     break;
                 case "lock":
                     Button lock = control(card, "Lock screen", () -> {
@@ -401,7 +404,7 @@ final class BlockPopup {
     private Button control(LinearLayout parent, String text, Runnable action) {
         Button button = Ui.button(themed, text, () -> { if (!preview && visible()) action.run(); });
         button.setEnabled(!preview);
-        Ui.add(parent, button, 0);
+        Ui.add(parent, button, 2);
         return button;
     }
 

@@ -59,14 +59,14 @@ final class TrashPanel {
             if (LIMITER.equals(e.kind)) {
                 Ui.add(card, Ui.label(activity, "Restores disabled for review.", 13, Ui.MUTED, false), 4);
             }
-            Ui.add(card, Ui.button(activity, "Restore", () -> {
+            Ui.add(card, Ui.primary(activity, "Restore", () -> {
                 if (panel.editable()) restore(activity, e, false, this::reload);
             }), 6);
             Button erase = Ui.button(activity, "Delete forever", () -> confirm("Delete forever?",
                 "Permanently delete “" + e.title + "”? This cannot be undone.", "Delete forever",
                 () -> delete(Collections.singletonList(e))));
             erase.setTextColor(Ui.AMBER);
-            Ui.add(card, erase, 0);
+            Ui.add(card, erase, 4);
             Ui.add(panel.box, card, 10);
         }
         if (end < entries.size()) {

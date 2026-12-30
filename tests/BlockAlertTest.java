@@ -19,7 +19,74 @@ public final class BlockAlertTest {
         return r;
     }
 
+    private static void manualAlert(int mode, int plays) throws Exception {
+        long start = System.currentTimeMillis();
+        long end = start + 10 * MINUTE;
+        Limiter rule = chimes();
+        rule.setEndAlert(mode, false);
+        rule.endPlays = plays;
+        rule.endSeconds = 12;
+        rule.endPopup = true;
+        rule.endDismissSeconds = plays > 0 ? 0 : 8;
+        rule = Store.copy(rule);
+        assert rule.endMode == END_OFF && rule.alertMode() == mode && rule.endPlays == plays;
+        assert rule.endSound.equals(chimes().endSound) && rule.endSeconds == 12;
+        rule.blockUntil = end;
+        assert rule.notice.advance(rule, start) == END_OFF && rule.notice.at == 0;
+        assert rule.notice.advance(rule, end) == END_OFF;
+
+        // A live opt-in can be canceled, then re-enabled without changing the preset.
+        rule.blockUntil = end + 10 * MINUTE;
+        rule.notice.toggle(rule);
+        assert rule.notice.advance(rule, end) == END_OFF && rule.notice.at == rule.blockUntil;
+        rule.notice.toggle(rule);
+        assert rule.notice.advance(rule, end) == END_OFF && rule.notice.at == 0;
+        rule.notice.toggle(rule);
+        assert rule.notice.advance(rule, end) == END_OFF && rule.notice.mode(rule) == mode;
+        JSONObject live = Store.exportLimiter(rule);
+        rule.notice.write(live);
+        Limiter reloaded = Store.importLimiter(live);
+        reloaded.notice.restore(live);
+        assert reloaded.endMode == END_OFF && reloaded.notice.mode(reloaded) == mode;
+        long dueAt = rule.blockUntil;
+        int due = reloaded.notice.advance(reloaded, dueAt);
+        assert due == mode && reloaded.notice.mode(reloaded) == END_OFF;
+        Limiter alert = new Limiter();
+        BlockEnds.merge(alert, reloaded, due);
+        assert alert.endMode == mode && alert.endPlays == plays && alert.endSeconds == 12;
+        assert alert.endSound.equals(rule.endSound) && alert.endPopup && alert.endNotification;
+        assert alert.endOnLock && alert.endWake && alert.endDismissSeconds == rule.endDismissSeconds;
+        assert reloaded.notice.advance(reloaded, dueAt + 1) == END_OFF;
+        reloaded.blockUntil = dueAt + MINUTE;
+        assert reloaded.notice.advance(reloaded, dueAt + 10) == END_OFF && reloaded.notice.at == 0;
+        assert reloaded.notice.advance(reloaded, dueAt + MINUTE) == END_OFF;
+
+        // The alert stays saved after a settings backup. Only live intent and file grants stay local.
+        JSONObject source = new JSONObject().put("limiters", new JSONArray().put(live).toString()).put("signals", "[]");
+        BackupData backup = new BackupData(source, new JSONObject(), true);
+        JSONObject clean = backup.rules.getJSONObject(0);
+        assert !clean.has("noticeOverride") && !clean.has("noticeAt");
+        Limiter saved = Store.importLimiter(clean);
+        assert saved.endMode == END_OFF && saved.alertMode() == mode && saved.endPlays == plays;
+        assert saved.endNotification && saved.endPopup && saved.endOnLock && saved.endWake;
+        assert saved.endSound.isEmpty() && saved.notice.mode(saved) == END_OFF;
+
+        // Changing only the default switch preserves the rest of the configuration.
+        reloaded.setEndAlert(reloaded.alertMode(), true);
+        reloaded = Store.copy(reloaded);
+        assert reloaded.endMode == mode && reloaded.endPlays == plays;
+        reloaded.setEndAlert(reloaded.alertMode(), false);
+        reloaded = Store.copy(reloaded);
+        assert reloaded.endMode == END_OFF && reloaded.alertMode() == mode && reloaded.endPlays == plays;
+        assert reloaded.endSound.equals(rule.endSound) && reloaded.endDismissSeconds == rule.endDismissSeconds;
+    }
+
     public static void main(String[] args) throws Exception {
+        manualAlert(END_CHIME, 0);
+        manualAlert(END_ALARM, 0);
+        manualAlert(END_ALARM, 1);
+        manualAlert(END_REPEAT, 0);
+        manualAlert(END_REPEAT, 7);
         Limiter r = chimes();
         Limiter c = Store.copy(r);
         assert c.endMode == END_REPEAT && c.endPlays == 9999 && c.endSound.equals(r.endSound);
@@ -70,6 +137,16 @@ public final class BlockAlertTest {
         Limiter once = new Limiter();
         BlockEnds.merge(once, r, END_CHIME);
         assert once.endSound.isEmpty() && !once.endNotification && !once.endOnLock && !once.endWake;
-        System.out.println("Block alert upgrades, file privacy, backups, playback and merged displays passed");
+        // 2.7 disabled alerts lack a saved mode. They keep their plain one-time chime.
+        JSONObject legacy = Store.exportLimiter(r);
+        JSONObject options = legacy.getJSONObject("limits");
+        for (Object invalidPreset : new Object[]{null, -1, 4, "2", 2.5, 4294967297L}) {
+            options.put("endPreset", invalidPreset);
+            Limiter previous = Store.importLimiter(legacy);
+            assert !previous.hasEndAlert() && previous.notice.mode(previous) == END_OFF;
+            previous.notice.toggle(previous);
+            assert previous.notice.mode(previous) == END_CHIME;
+        }
+        System.out.println("Block alert presets, upgrades, one-off opt-ins, file privacy, backups and merged displays passed");
     }
 }
