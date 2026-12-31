@@ -14,8 +14,15 @@ final class TimeMeter extends View {
     TimeMeter(Context c, int tint) {
         super(c);
         this.tint = tint;
-        setMinimumHeight(Ui.dp(c,7));
+        setMinimumHeight(Ui.dp(c, 7));
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+    }
+
+    @Override protected void onMeasure(int widthSpec, int heightSpec) {
+        // A short list gets a second, bounded pass from ScrollView.fillViewport.
+        // View's default AT_MOST height would push the buttons below the viewport.
+        setMeasuredDimension(getDefaultSize(getSuggestedMinimumWidth(), widthSpec),
+            resolveSize(getSuggestedMinimumHeight(), heightSpec));
     }
 
     void remaining(long millis, long total) {
