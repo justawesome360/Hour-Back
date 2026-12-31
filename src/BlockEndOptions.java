@@ -51,7 +51,7 @@ final class BlockEndOptions {
         explain.run();
         enabled.setOnCheckedChangeListener((button, checked) -> explain.run());
         LinearLayout group = Ui.column(a);
-        group.setBackground(Ui.surface(a, Backdrop.cardColor(a, false), Ui.line(), 16));
+        Backdrop.panel(group, 16, false, true);
         Ui.add(form, group, 10);
         customize = Ui.button(a, "Customize alert", this::toggle);
         customize.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);

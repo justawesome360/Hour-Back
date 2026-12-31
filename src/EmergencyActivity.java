@@ -99,6 +99,7 @@ public final class EmergencyActivity extends Activity {
         scroll.setBackgroundColor(Ui.BACKGROUND);
         Backdrop.apply(scroll);
         LinearLayout form = Ui.column(this);
+        if (PanelStyle.read(Ui.preferences(this)).custom()) Backdrop.panel(form, 0, false, false);
         int inset = Ui.dp(this, 22);
         form.setPadding(inset, inset, inset, inset);
         scroll.addView(form);

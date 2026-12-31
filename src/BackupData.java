@@ -78,6 +78,9 @@ final class BackupData {
         number(appearance, style, "font", 0, Ui.FONT_NAMES.length - 1);
         number(appearance, style, "font_size", 80, 140);
         number(appearance, style, "blur", 0, 100);
+        number(appearance, style, PanelStyle.MODE, PanelStyle.ORIGINAL, PanelStyle.CONTRAST);
+        number(appearance, style, PanelStyle.OPACITY, 0, 100);
+        number(appearance, style, PanelStyle.BLUR, 0, 100);
         number(appearance, style, "brightness", -100, 100);
         number(appearance, style, "contrast", 0, 200);
         number(appearance, style, "saturation", 0, 200);

@@ -1,5 +1,6 @@
 package com.justawesome360.comingsoon;
 
+import android.content.SharedPreferences;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
@@ -95,7 +96,7 @@ final class SettingsIndex {
 
     LinearLayout panel(String terms) {
         LinearLayout group = Ui.column(activity);
-        group.setBackground(Ui.surface(activity, Backdrop.cardColor(activity, false), Ui.line(), 16));
+        Backdrop.panel(group, 16, false, true);
         Ui.add(inAdvanced ? advanced.body : parent, group, 9);
         entries.add(new Entry(terms, group, inAdvanced));
         return group;
@@ -104,7 +105,16 @@ final class SettingsIndex {
     private LinearLayout entry(int icon, String name, String detail, String terms, Runnable action) {
         LinearLayout group = panel(name + " " + detail + " " + terms);
         LinearLayout header = Ui.row(activity);
-        header.setBackground(Ui.touch(activity,0,16));
+        // Keep the way back to the contrast controls readable, even with a
+        // white photo and both the wallpaper tint and panel opacity at zero.
+        int fill = 0;
+        if (icon == R.drawable.hb_panels) {
+            SharedPreferences prefs = Ui.preferences(activity);
+            PanelStyle style = PanelStyle.read(prefs);
+            if (prefs.contains("photo") && prefs.getInt("dim", Backdrop.DEFAULT_DIM) < 60 &&
+                    (!style.custom() || style.opacity < 70)) fill = Ui.CARD;
+        }
+        header.setBackground(Ui.touch(activity, fill, 16));
         Ui.pad(header, 13, 13);
         header.setFocusable(true);
         header.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);

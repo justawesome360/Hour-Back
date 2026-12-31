@@ -27,7 +27,7 @@ final class Advanced {
         this.summary = summary;
         this.listener = listener;
         LinearLayout group = Ui.column(context);
-        group.setBackground(Ui.surface(context, Backdrop.cardColor(context, false), Ui.line(), 16));
+        Backdrop.panel(group, 16, false, true);
         Ui.add(parent, group, 12);
         body = Ui.column(context);
         header = Ui.button(context, "", () -> {

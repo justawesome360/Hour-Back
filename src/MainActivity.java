@@ -45,7 +45,7 @@ public final class MainActivity extends Activity {
 
     private static final int STATS = 3, SETTINGS = 4;
     private StatsView stats;
-    private LinearLayout root;
+    private LinearLayout root, toolbar;
     private Backdrop.Picker picker;
     private Button emergency;
     private static final int LIMITERS = 0;
@@ -104,7 +104,9 @@ public final class MainActivity extends Activity {
                 padding.getSystemWindowInsetRight(), padding.getSystemWindowInsetBottom());
             return padding.consumeSystemWindowInsets();
         });
-        emergency = HomeUi.toolbar(root, () -> Emergency.request(this), this::tools);
+        toolbar = Ui.row(this);
+        emergency = HomeUi.toolbar(toolbar, () -> Emergency.request(this), this::tools);
+        Ui.add(root, toolbar, 0);
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         content = Ui.column(this);
@@ -309,6 +311,9 @@ public final class MainActivity extends Activity {
     private void render() {
         shownTab = tab;
         Backdrop.apply(root);
+        boolean customPanels = PanelStyle.read(Ui.preferences(this)).custom();
+        if (customPanels) Backdrop.panel(toolbar, 0, false, false);
+        else toolbar.setBackground(null);
         int previousY = scroll.getScrollY();
         renderedState = stateKey();
         content.removeAllViews();
@@ -381,6 +386,16 @@ public final class MainActivity extends Activity {
         } else {
             renderSignals(tab == ALARMS);
         }
+        // Standalone section labels and help text sit directly on the photo.
+        if (customPanels) {
+            for (int i = 0; i < content.getChildCount(); i++) {
+                View item = content.getChildAt(i);
+                if (item instanceof TextView && item.getBackground() == null) {
+                    Backdrop.panel(item, 12, false, false);
+                    Ui.pad(item, 12, 8);
+                }
+            }
+        }
         if (previousY > 0) {
             scroll.post(() -> scroll.scrollTo(0, previousY));
         }
@@ -433,6 +448,10 @@ public final class MainActivity extends Activity {
             "dark light AMOLED text font accent transparency launcher columns icons gesture edge width", () -> {
                 if (allowChanges()) Appearance.show(this);
             });
+        index.link(R.drawable.hb_panels, "Panels", "Backing color, opacity and blur",
+            "cards black white contrast transparent readability wallpaper background frosted", () -> {
+                if (allowChanges()) Panels.show(this, this::render);
+            });
         LinearLayout wallpaper = index.group(R.drawable.hb_photo, "Background", "Photo, blur and brightness",
             "picture image contrast saturation dim bokeh gaussian wallpaper");
         picker.appearance(wallpaper, this::render, () -> !store.allLocked());
@@ -482,7 +501,7 @@ public final class MainActivity extends Activity {
         Ui.add(focus, changeButton("Change unlock requirement", () -> Emergency.configure(this)), 6);
         SettingsExtras.add(this, index);
         index.endAdvanced();
-        SettingsExtras.about(this, index.group(R.drawable.hb_info, "Hour Back 2.9.3",
+        SettingsExtras.about(this, index.group(R.drawable.hb_info, "Hour Back 2.9.4",
             "What’s new and updates", "about version GitHub release changelog"));
         index.finish();
     }

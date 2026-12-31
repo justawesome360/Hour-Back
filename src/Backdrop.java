@@ -13,13 +13,18 @@ import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.LruCache;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewTreeObserver;
 import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -43,11 +48,12 @@ final class Backdrop {
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
     private static final class Rendered {
         static final LruCache<String, Bitmap> CACHE = new LruCache<>(2);
+        static final Handler MAIN = new Handler(Looper.getMainLooper());
     }
     private static final String PHOTO = "photo";
     private static final String BLUR = "blur";
     private static final String BOKEH = "bokeh";
-    private static final int DEFAULT_DIM = 69; // 2.0.0 painted a 0xb0 theme tint over photos.
+    static final int DEFAULT_DIM = 69; // 2.0.0 painted a 0xb0 theme tint over photos.
 
     private static final Random RANDOM = new Random();
 
@@ -113,10 +119,38 @@ final class Backdrop {
         return context.getSharedPreferences("appearance", Context.MODE_PRIVATE);
     }
 
-    static int cardColor(Context context, boolean customBackground) {
-        SharedPreferences prefs = settings(context);
-        if (!customBackground && !prefs.contains(PHOTO)) return Ui.CARD;
-        return cardTint(customBackground, prefs.getInt("dim", DEFAULT_DIM));
+    static void panel(View view, int radius, boolean blocker, boolean border) {
+        SharedPreferences prefs = settings(view.getContext());
+        PanelStyle style = PanelStyle.read(prefs);
+        boolean photo = blocker || !prefs.getString(PHOTO, "").isEmpty();
+        int tint = style.tint(photo, blocker, prefs.getInt("dim", DEFAULT_DIM));
+        int base = prefs.getInt(BLUR, 0);
+        surface(view, radius, tint, border || (!blocker && radius > 0 && tint >>> 24 == 255),
+            photo && style.strength(base) > base);
+    }
+
+    private static void surface(View view, int radius, int tint, boolean border, boolean frost) {
+        if (view.getBackground() instanceof Frost) ((Frost) view.getBackground()).release();
+        Context c = view.getContext();
+        if (frost) {
+            Frost glass = new Frost(view, radius);
+            glass.setColor(tint);
+            if (border) glass.setStroke(Ui.dp(c, 1), Ui.line());
+            view.setBackground(glass);
+        } else {
+            view.setBackground(Ui.surface(c, tint, border ? Ui.line() : 0, radius));
+        }
+    }
+
+    static void preview(View frame, View sample, String photo, boolean blocker, PanelStyle style, Adjustments values,
+                        int blur, boolean bokeh) {
+        if (!photo.isEmpty()) draw(frame, photo, blur, bokeh, values, style, false);
+        int tint = style.tint(!photo.isEmpty(), blocker, values.dim);
+        surface(sample, 14, tint, false, !photo.isEmpty() && style.strength(blur) > blur);
+    }
+
+    static void stopPreview(View view) {
+        if (view.getBackground() instanceof Wallpaper) ((Wallpaper) view.getBackground()).cancel();
     }
 
     static int cardTint(boolean customBackground, int dim) {
@@ -167,7 +201,7 @@ final class Backdrop {
         if (id.isEmpty()) {
             if (view.getBackground() instanceof Wallpaper) {
                 Wallpaper previous = (Wallpaper) view.getBackground();
-                previous.cancelled = true;
+                previous.cancel();
                 view.setBackground(previous.base);
             }
             return;
@@ -176,6 +210,10 @@ final class Backdrop {
     }
 
     static void style(Dialog dialog) {
+        style(dialog, true);
+    }
+
+    static void style(Dialog dialog, boolean showPhoto) {
         if (dialog instanceof AlertDialog) {
             AlertDialog alert = (AlertDialog) dialog;
             Context c = dialog.getContext();
@@ -195,37 +233,65 @@ final class Backdrop {
             }
         }
         View content = dialog.findViewById(android.R.id.content);
-        if (content != null) {
-            apply(content);
-        }
+        if (content == null || !showPhoto) return;
+        SharedPreferences prefs = settings(content.getContext());
+        PanelStyle panels = PanelStyle.read(prefs);
+        String id = prefs.getString(PHOTO, "");
+        if (!panels.custom()) apply(content);
+        else if (id.isEmpty() || panels.opacity == 100) content.setBackgroundColor(panels.tint(false, false, 0));
+        else draw(content, id, prefs.getInt(BLUR, 0), prefs.getBoolean(BOKEH, false),
+            new Adjustments(prefs), panels, true);
     }
 
     private static void draw(View view, String id, int strength, boolean bokeh) {
-        draw(view, id, strength, bokeh, new Adjustments(settings(view.getContext())));
+        SharedPreferences prefs = settings(view.getContext());
+        draw(view, id, strength, bokeh, new Adjustments(prefs), PanelStyle.read(prefs), false);
     }
 
-    private static void draw(View view, String id, int strength, boolean bokeh, Adjustments adjustments) {
+    private static void draw(View view, String id, int strength, boolean bokeh, Adjustments adjustments,
+                             PanelStyle panels, boolean fullPanel) {
         // Only blur changes bitmap pixels. Sliders can reuse the existing decoded or blurred image.
+        int panelStrength = panels.strength(strength);
+        if (fullPanel) strength = panelStrength;
         String key = id + "/" + strength + "/" + bokeh;
         Drawable previous = view.getBackground();
         Wallpaper existing = previous instanceof Wallpaper ? (Wallpaper) previous : null;
-        if (existing != null && existing.key.equals(key)) {
-            existing.adjust(adjustments);
-            return;
+        Wallpaper next = existing;
+        if (existing == null || !existing.key.equals(key)) {
+            if (existing != null) existing.cancel();
+            next = new Wallpaper(key, existing == null ? previous : existing.base);
+            if (existing != null) next.bitmap = existing.bitmap;
+            view.setBackground(next);
+            load(view, next, next, id, strength, bokeh);
         }
-        if (existing != null) {
-            existing.cancelled = true;
-        }
-        Wallpaper next = new Wallpaper(key, existing == null ? previous : existing.base);
+        next.backing = fullPanel ? panels.tint(true, false, adjustments.dim) : 0;
         next.adjust(adjustments);
-        next.bitmap = Rendered.CACHE.get(key);
-        view.setBackground(next);
-        if (next.bitmap != null) {
-            return;
+
+        // One extra, reduced-resolution photo per wallpaper, shared by every panel.
+        if (panelStrength > strength && view instanceof android.view.ViewGroup) {
+            String panelKey = id + "/" + panelStrength + "/" + bokeh;
+            if (next.frost == null || !next.frost.key.equals(panelKey)) {
+                Wallpaper old = next.frost;
+                next.frost = new Wallpaper(panelKey, null);
+                if (old != null) {
+                    old.cancel();
+                    next.frost.bitmap = old.bitmap;
+                }
+                load(view, next, next.frost, id, panelStrength, bokeh);
+            }
+            next.frost.adjust(adjustments);
+        } else if (next.frost != null) {
+            next.frost.cancel();
+            next.frost = null;
         }
-        // Keep the last preview on screen while the worker renders the new blur.
-        if (existing != null) {
-            next.bitmap = existing.bitmap;
+    }
+
+    private static void load(View view, Wallpaper owner, Wallpaper next, String id, int strength, boolean bokeh) {
+        String key = next.key;
+        Bitmap cached = Rendered.CACHE.get(key);
+        if (cached != null) {
+            next.bitmap = cached;
+            return;
         }
         Context context = view.getContext().getApplicationContext();
         WORKER.execute(() -> {
@@ -241,10 +307,12 @@ final class Backdrop {
                 Rendered.CACHE.put(key, bitmap);
             }
             Bitmap result = bitmap;
-            view.post(() -> {
-                if (view.getBackground() == next) {
+            // A fast decode can finish before the view is attached. On Android 6
+            // View.post from the worker can then miss the UI queue entirely.
+            Rendered.MAIN.post(() -> {
+                if (view.getBackground() == owner && !next.cancelled) {
                     next.bitmap = result;
-                    next.invalidateSelf();
+                    owner.invalidateSelf();
                 }
             });
         });
@@ -255,6 +323,8 @@ final class Backdrop {
         final String key;
         volatile boolean cancelled;
         Bitmap bitmap;
+        Wallpaper frost;
+        int backing;
         private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
         private final Paint tint = new Paint();
         private final Rect crop = new Rect();
@@ -263,6 +333,11 @@ final class Backdrop {
         Wallpaper(String key, Drawable base) {
             this.key = key;
             this.base = base;
+        }
+
+        void cancel() {
+            cancelled = true;
+            if (frost != null) frost.cancel();
         }
 
         void adjust(Adjustments values) {
@@ -288,11 +363,105 @@ final class Backdrop {
             canvas.drawBitmap(bitmap, crop, bounds, paint);
             tint.setColor(overlayColor);
             canvas.drawRect(bounds, tint);
+            if (backing != 0) {
+                tint.setColor(backing);
+                canvas.drawRect(bounds, tint);
+            }
         }
 
         @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
         @Override public void setColorFilter(ColorFilter filter) { paint.setColorFilter(filter); }
         @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+
+    // Sample the same crop as the enclosing wallpaper. Only the background
+    // drawable sees the blur, never the children, text, icons or touch targets.
+    private static final class Frost extends GradientDrawable implements View.OnAttachStateChangeListener,
+            ViewTreeObserver.OnPreDrawListener {
+        private final View card;
+        private final Path clip = new Path();
+        private final int radius;
+        private Wallpaper layer;
+        private Bitmap image;
+        private int x, y, width, height;
+
+        Frost(View card, int dp) {
+            this.card = card;
+            radius = Ui.dp(card.getContext(), dp);
+            setCornerRadius(radius);
+            card.addOnAttachStateChangeListener(this);
+            if (card.isAttachedToWindow()) onViewAttachedToWindow(card);
+        }
+
+        @Override public void onViewAttachedToWindow(View view) {
+            view.getViewTreeObserver().addOnPreDrawListener(this);
+        }
+
+        @Override public void onViewDetachedFromWindow(View view) {
+            ViewTreeObserver observer = view.getViewTreeObserver();
+            if (observer.isAlive()) observer.removeOnPreDrawListener(this);
+            layer = null;
+            image = null;
+        }
+
+        void release() {
+            card.removeOnAttachStateChangeListener(this);
+            if (card.isAttachedToWindow()) onViewDetachedFromWindow(card);
+        }
+
+        @Override public boolean onPreDraw() {
+            if (card.getBackground() != this) {
+                release();
+                return true;
+            }
+            // Hardware display lists can reuse a card while its parent scrolls.
+            // Update the crop only when the card moved or a new bitmap arrived.
+            int left = 0, top = 0;
+            View child = card;
+            Wallpaper next = null;
+            while (child.getParent() instanceof View) {
+                View parent = (View) child.getParent();
+                left += Math.round(child.getX()) - parent.getScrollX();
+                top += Math.round(child.getY()) - parent.getScrollY();
+                child = parent;
+                Drawable background = parent.getBackground();
+                if (background instanceof Frost) break;
+                if (background instanceof Wallpaper) {
+                    next = ((Wallpaper) background).frost;
+                    break;
+                }
+            }
+            Bitmap bitmap = next == null ? null : next.bitmap;
+            if (next != layer || image != bitmap || x != left || y != top ||
+                    width != child.getWidth() || height != child.getHeight()) {
+                x = left;
+                y = top;
+                width = child.getWidth();
+                height = child.getHeight();
+                layer = next;
+                image = bitmap;
+                invalidateSelf();
+            }
+            return true;
+        }
+
+        @Override protected void onBoundsChange(Rect bounds) {
+            super.onBoundsChange(bounds);
+            clip.reset();
+            clip.addRoundRect(bounds.left, bounds.top, bounds.right, bounds.bottom, radius, radius, Path.Direction.CW);
+        }
+
+        @Override public void draw(Canvas canvas) {
+            if (layer != null && image != null) {
+                int save = canvas.save();
+                canvas.clipPath(clip);
+                canvas.translate(-x, -y);
+                layer.setBounds(0, 0, width, height);
+                layer.draw(canvas);
+                canvas.restoreToCount(save);
+            }
+            super.draw(canvas);
+        }
     }
 
     static View image(Context context, String id) {
@@ -428,7 +597,7 @@ final class Backdrop {
             });
             choose.setEnabled(guard.canEdit());
             Ui.add(card, choose, 8);
-            String previewId = photo.isEmpty() ? firstBlockerBackground() : photo;
+            String previewId = photo.isEmpty() ? firstBlockerBackground(activity) : photo;
             if (previewId.isEmpty()) return;
             if (photo.isEmpty()) {
                 Ui.add(card, Ui.label(activity, "Previewing a blocker background.", 14, Ui.MUTED, false), 6);
@@ -455,8 +624,8 @@ final class Backdrop {
             Ui.add(card, remove, 4);
         }
 
-        private String firstBlockerBackground() {
-            for (Limiter rule : Store.get(activity).limiters.values()) {
+        static String firstBlockerBackground(Context context) {
+            for (Limiter rule : Store.get(context).limiters.values()) {
                 String photo = background(rule.image);
                 if (!photo.isEmpty()) return photo;
             }
@@ -506,8 +675,8 @@ final class Backdrop {
                 void update() {
                     Adjustments values = new Adjustments(brightness.getProgress() - 100, contrast.getProgress(),
                         saturation.getProgress(), dim.getProgress());
-                    draw(preview, photo, blur.getProgress(), bokeh.isChecked(), values);
-                    sample.setBackground(Ui.background(activity, cardTint(custom, values.dim), 14));
+                    preview(preview, sample, photo, custom, PanelStyle.read(prefs), values,
+                        blur.getProgress(), bokeh.isChecked());
                 }
 
                 void reset() {
@@ -541,9 +710,7 @@ final class Backdrop {
             Button reset = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
             reset.setContentDescription("Reset background adjustments");
             reset.setOnClickListener(v -> editor.reset());
-            dialog.setOnDismissListener(d -> {
-                if (preview.getBackground() instanceof Wallpaper) ((Wallpaper)preview.getBackground()).cancelled = true;
-            });
+            dialog.setOnDismissListener(d -> stopPreview(preview));
         }
 
         private RadioButton option(RadioGroup group, String name, boolean enabled) {

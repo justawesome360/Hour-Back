@@ -51,7 +51,7 @@ To download the latest version, do NOT download the source code. Unless you wann
 
 # Other:
 
-### Getting started with 2.9.3
+### Getting started with 2.9.4
 
 Open the signed APK linked at the top of the [latest release](https://github.com/justawesome360/Hour-Back/releases/latest). Tap **Update** on an existing installation. Your old limiters, alarms and reminders carry over. No account or Internet permission is required. The update button opens GitHub in your browser.
 
@@ -62,7 +62,7 @@ The five main tabs are at the bottom. **Unlock** at the top opens the emergency 
 - **Limiters** shows remaining time, each break length and the alert choice. Tap **Edit** to change a rule or **Pause** for a temporary break. **More** holds preview, enable or disable, duplicate and Trash.
 - **Reminders** and **Alarms** show upcoming alerts in time order. Tap a checked item under **Completed** to schedule it again.
 - **Stats** puts logging choices first. Switch between **Timeline** and **By app** to see your day. Logging remains optional.
-- **Settings** includes **Permission diagnostics**, **Background**, **Appearance**, **Reminders and alarms** and **Trash**.
+- **Settings** includes **Permission diagnostics**, **Panels**, **Background**, **Appearance**, **Reminders and alarms** and **Trash**.
 
 ### Choose how time adds up
 
@@ -182,6 +182,14 @@ After unlocking, you get **5 seconds** by default before the screen locks again.
 
 If you leave for another app, **Restart the countdown** gives you the full delay when the popup returns. **Resume the countdown** picks up from the last second shown. Each automatic screen lock resets the delay. Previews and Settings warnings never lock the screen.
 
+### Make text easier to read over a photo
+
+Open **Settings → Panels** to preview changes before saving. These controls apply to cards, section headings, dialogs and popups. They leave your photo visible between panels.
+
+- For white text over a bright photo, choose **Solid black** and tap **Save**. In the light theme this becomes **Solid white** to keep dark text readable.
+- Choose **Frosted** for a softer photo behind the text. Raise **Panel opacity** for stronger contrast or lower it to see more of your photo. **Panel blur** adds blur behind the panel using your background’s Gaussian or bokeh setting. At 100% opacity the photo is hidden behind the panel.
+- **Cancel** leaves your settings alone. **Reset** followed by **Save** restores the original look, where panel opacity follows background dimming. The separate **Popup transparency** setting in **Appearance** still affects the whole floating window.
+
 ### Popup and background controls
 
 - Tap **Lock screen** on a live blocker popup to put the display to sleep and lock the phone. Android 9 or later is required. The phone stays powered on. You can move the button in **Settings → Advanced features → Fonts and popup buttons → Arrange popup buttons**.
@@ -223,7 +231,7 @@ Automatic local backups keep up to three changed settings snapshots. Export a ZI
 
 ### Building from source
 
-Use a JDK, Android SDK Platform 35, Build Tools 35.0.0 and zip. Set `ANDROID_HOME`, `APK_KEYSTORE` and `APK_KEY_ALIAS` and run `./build.sh`. The signed APK goes to `build/hour-back-2.9.3.apk`. Keep the signing key private and use the same one for future releases. Minimum Android version is 6.0 (API 23). Quick Settings tiles require Android 7 or later.
+Use a JDK, Android SDK Platform 35, Build Tools 35.0.0 and zip. Set `ANDROID_HOME`, `APK_KEYSTORE` and `APK_KEY_ALIAS` and run `./build.sh`. The signed APK goes to `build/hour-back-2.9.4.apk`. Keep the signing key private and use the same one for future releases. Minimum Android version is 6.0 (API 23). Quick Settings tiles require Android 7 or later.
 
 Run the core checks in Bash with a JDK and Android SDK.
 

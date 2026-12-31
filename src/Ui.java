@@ -172,9 +172,12 @@ final class Ui {
     }
 
     static LinearLayout card(Context context) {
+        return card(context, false);
+    }
+
+    static LinearLayout card(Context context, boolean blockerPhoto) {
         LinearLayout card = column(context);
-        int color = Backdrop.cardColor(context, false);
-        card.setBackground(surface(context, color, Color.alpha(color) == 255 ? line() : 0, 20));
+        Backdrop.panel(card, blockerPhoto ? 18 : 20, blockerPhoto, false);
         int inset = dp(context, 16);
         card.setPadding(inset, inset, inset, inset);
         return card;

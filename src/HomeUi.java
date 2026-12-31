@@ -24,9 +24,8 @@ final class HomeUi {
 
     private HomeUi() {}
 
-    static Button toolbar(LinearLayout root, Runnable unlock, Runnable tools) {
-        Context c = root.getContext();
-        LinearLayout bar = Ui.row(c);
+    static Button toolbar(LinearLayout bar, Runnable unlock, Runnable tools) {
+        Context c = bar.getContext();
         Ui.pad(bar, 14, 4);
         TextView brand = Ui.label(c, "Hour Back", 19, Ui.TEXT, true);
         Ui.leading(brand, R.drawable.hb_limits, Ui.MINT);
@@ -57,7 +56,6 @@ final class HomeUi {
                 brand.setContentDescription("Hour Back");
             }
         }
-        Ui.add(root, bar, 0);
         return emergency;
     }
 
@@ -95,6 +93,10 @@ final class HomeUi {
     static void title(LinearLayout content, int tab, Runnable create, boolean enabled) {
         Context c = content.getContext();
         LinearLayout row = Ui.row(c);
+        if (PanelStyle.read(Ui.preferences(c)).custom()) {
+            Backdrop.panel(row, 16, false, false);
+            Ui.pad(row, 12, 5);
+        }
         TextView text = Ui.label(c, TABS[tab], 28, Ui.TEXT, true);
         if (Build.VERSION.SDK_INT >= 28) text.setAccessibilityHeading(true);
         Ui.share(row, text, 0);

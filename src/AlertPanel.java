@@ -113,7 +113,8 @@ final class AlertPanel {
         }
         if (overlay) {
             view.setFocusableInTouchMode(true);
-            Backdrop.apply(view);
+            // The overlay already draws the photo behind this card.
+            if (!PanelStyle.read(Ui.preferences(context)).custom()) Backdrop.apply(view);
         }
         update();
     }

@@ -208,11 +208,8 @@ final class BlockPopup {
         Window window = next.getWindow();
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         ScrollView scroll = OverlayWindows.panel(themed);
-        LinearLayout card = Ui.card(themed);
+        LinearLayout card = Ui.card(themed, !Backdrop.background(rule.image).isEmpty());
         Backdrop.applyPopup(scroll, rule.image);
-        if (!Backdrop.background(rule.image).isEmpty()) {
-            card.setBackground(Ui.background(themed, Backdrop.cardColor(themed, true), 18));
-        }
         int transparency = Ui.preferences(host).getInt("transparency", 0);
         scroll.setAlpha(1 - transparency / 100f);
         scroll.addView(card);
