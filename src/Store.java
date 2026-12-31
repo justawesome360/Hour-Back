@@ -24,6 +24,7 @@ final class Store {
     boolean showAllOnLockScreen;
     boolean wakeForAll;
     boolean warnInSettings;
+    boolean excludePrivate;
     static final String DEFAULT_WARNING = "Your focus break is still running. Give it a little more time.";
     String warning;
     Set<String> defaultApps = new LinkedHashSet<>();
@@ -54,6 +55,7 @@ final class Store {
         showAllOnLockScreen = preferences.getBoolean("lock_screen_alerts", false);
         wakeForAll = preferences.getBoolean("wake_screen", false);
         warnInSettings = preferences.getBoolean("warn_in_settings", false);
+        excludePrivate = preferences.getBoolean("exclude_private", false);
         warning = preferences.getString("settings_message", DEFAULT_WARNING);
         challengeLength = preferences.getInt("challenge_length", 20);
         unlockUntil = preferences.getLong("unlock_until", 0);
@@ -75,6 +77,7 @@ final class Store {
             .putBoolean("lock_screen_alerts", showAllOnLockScreen)
             .putBoolean("wake_screen", wakeForAll)
             .putBoolean("warn_in_settings", warnInSettings)
+            .putBoolean("exclude_private", excludePrivate)
             .putString("settings_message", warning)
             .putInt("challenge_length", challengeLength)
             .putString("default_apps", new JSONArray(defaultApps).toString())

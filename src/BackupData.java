@@ -11,14 +11,14 @@ import java.util.Set;
 /** The archive is an allowlist, never a dump of a user's preferences or runtime history. */
 final class BackupData {
     private static final String[] FLAGS = {"lock_screen_alerts", "wake_screen", "warn_in_settings",
-        "rewards", "carry", "rewardConfirm"};
+        "rewards", "carry", "rewardConfirm", "exclude_private"};
     private static final String[] TEXT = {"settings_message", "tileProfile"};
     private static final String[] SETS = {"rewardApps", "productiveApps", "domains"};
     private static final String[] LISTS = {"default_apps", "rewardTasks", "profiles"};
     private static final String[] TRANSIENT = {"profileStart", "profileId", "phaseEnd", "phaseLabel",
         "passPkg", "passRule", "passUntil", "unlock_until", "rewardPkg", "rewardUntil", "productiveMillis"};
     private static final String[] RUNTIME_LIMITS = {"dayStart", "dayEnd", "dailyUsed", "carried",
-        "strikes", "launchEnd", "launches", "breakUntil", "changeAt", "change", "details"};
+        "strikes", "launchEnd", "launches", "breakUntil", "awaySince", "changeAt", "change", "details"};
     private static final String[] LIMIT_FIELDS = {"used", "blocked", "paused", "focusUntil", "endSound"};
     private static final String[] APPEARANCE = {"bokeh", "auto_backup"};
     final JSONObject app = new JSONObject(), style = new JSONObject();

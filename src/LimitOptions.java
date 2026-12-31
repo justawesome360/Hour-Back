@@ -276,6 +276,15 @@ final class LimitOptions {
 
     static String summary(Limiter rule, long now) {
         ArrayList<String> details = new ArrayList<>();
+        if (rule.sessionMode == Limiter.RESET_ON_EXIT) {
+            details.add("Resets on exit");
+        } else if (rule.sessionMode == Limiter.RESET_AFTER) {
+            details.add(rule.awaySince > 0 && !rule.blocked(now)
+                ? "Resets in " + Ui.duration(rule.awaySince + rule.resetAfterMinutes * Limiter.MINUTE - now)
+                : "Resets after " + rule.resetAfterMinutes + " min away");
+        } else if (rule.sessionMode == Limiter.REFILL) {
+            details.add("Refills while you’re away");
+        }
         if (rule.dailyMinutes > 0) {
             details.add("Daily budget · " + Ui.duration(rule.dailyRemaining()) + " left until " + clock(rule.resetMinute));
         }
@@ -302,7 +311,9 @@ final class LimitOptions {
 
     static void write(Limiter rule, JSONObject item) throws JSONException {
         JSONObject data = new JSONObject();
-        data.put("daily", rule.dailyMinutes).put("reset", rule.resetMinute)
+        data.put("sessionMode", rule.sessionMode).put("resetAfterMinutes", rule.resetAfterMinutes)
+            .put("awaySince", rule.awaySince)
+            .put("daily", rule.dailyMinutes).put("reset", rule.resetMinute)
             .put("rollover", rule.rolloverLimit).put("days", rule.weekdays)
             .put("start", rule.startMinute).put("end", rule.endMinute)
             .put("opens", rule.maxLaunches).put("hourly", rule.hourly)
@@ -332,6 +343,14 @@ final class LimitOptions {
     static void restore(Limiter rule, JSONObject item) {
         JSONObject data = item.optJSONObject("limits");
         if (data == null) return;
+        Object session = data.opt("sessionMode"), minutes = data.opt("resetAfterMinutes");
+        if (session instanceof Integer && (int) session >= Limiter.ACCUMULATE && (int) session <= Limiter.REFILL) {
+            rule.sessionMode = (int) session;
+        }
+        if (minutes instanceof Integer && (int) minutes >= 1 && (int) minutes <= 10_080) {
+            rule.resetAfterMinutes = (int) minutes;
+        }
+        rule.awaySince = Math.max(0, data.optLong("awaySince"));
         rule.dailyMinutes = bounded(data, "daily", 1440);
         rule.resetMinute = bounded(data, "reset", 1439);
         rule.rolloverLimit = bounded(data, "rollover", 10_080);

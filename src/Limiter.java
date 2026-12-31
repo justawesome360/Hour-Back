@@ -16,6 +16,10 @@ final class Limiter {
     Set<String> packages = new LinkedHashSet<>();
     int allowanceMinutes;
     int blockMinutes;
+    static final int ACCUMULATE = 0, RESET_ON_EXIT = 1, RESET_AFTER = 2, REFILL = 3;
+    int sessionMode = ACCUMULATE;
+    int resetAfterMinutes = 2;
+    long awaySince;
     static final int LOCK_THIS = 0;
     static final int LOCK_ALL = 1;
     static final int LOCK_NONE = 2;
@@ -122,6 +126,50 @@ final class Limiter {
         return RECENTS.equals(foreground) ? countRecents : packages.contains(foreground);
     }
 
+    // Only confirmed changes to the foreground (including screen off) reach
+    // here. A keyboard, transient system panel or lost signal is not an exit.
+    boolean observeScreen(String next, long now) {
+        if (next == null || sessionMode == ACCUMULATE || !enabled) return false;
+        boolean changed = refreshAway(now);
+        if (tracks(next)) {
+            if (awaySince == 0) return changed;
+            awaySince = 0;
+            return true;
+        }
+        if (usedMillis <= 0 || awaySince != 0) return changed;
+        if (sessionMode == RESET_ON_EXIT) {
+            usedMillis = 0;
+        } else {
+            awaySince = now;
+        }
+        return true;
+    }
+
+    // Persist a wall-clock anchor so sleep and process recreation need no
+    // alarm. Only the shared use allowance can recover, never daily usage,
+    // launch counters, penalties or a running block.
+    private boolean refreshAway(long now) {
+        if (awaySince == 0) return false;
+        if (!enabled || usedMillis <= 0 || (sessionMode != RESET_AFTER && sessionMode != REFILL)) {
+            awaySince = 0;
+            return true;
+        }
+        if (now < awaySince) {
+            awaySince = now;
+            return true;
+        }
+        long away = now - awaySince;
+        if (away == 0) return false;
+        if (sessionMode == RESET_AFTER) {
+            if (away < resetAfterMinutes * MINUTE) return false;
+            usedMillis = 0;
+        } else {
+            usedMillis = Math.max(0, usedMillis - away);
+        }
+        awaySince = usedMillis == 0 ? 0 : now;
+        return true;
+    }
+
     boolean accepts(String foreground, long now) {
         return enabled && !paused(now) && !blocked(now) && packages.contains(foreground);
     }
@@ -220,7 +268,7 @@ final class Limiter {
 
     // Refresh before checking blocks, even while no selected app is open.
     boolean refresh(long now) {
-        boolean changed = false;
+        boolean changed = refreshAway(now);
         if (weekdays != 0 && scheduleMinute != now / MINUTE) {
             scheduleMinute = now / MINUTE;
             scheduledUntil = scheduleEnd(now);
@@ -354,6 +402,7 @@ final class Limiter {
         notice.clear();
         invalidateSchedule();
         usedMillis = 0;
+        awaySince = 0;
         blockUntil = 0;
         pauseUntil = 0;
         breakUntil = 0;
@@ -371,6 +420,7 @@ final class Limiter {
             notice.clear();
         }
         usedMillis = previous.usedMillis;
+        awaySince = sessionMode == previous.sessionMode ? previous.awaySince : 0;
         blockUntil = previous.blockUntil;
         focusUntil = previous.focusUntil;
         pauseUntil = previous.pauseUntil;
@@ -415,6 +465,8 @@ final class Limiter {
 
     boolean weakerThan(Limiter old) {
         return allowanceMinutes > old.allowanceMinutes || blockMinutes < old.blockMinutes
+            || (sessionMode != old.sessionMode && sessionMode != ACCUMULATE && old.sessionMode != RESET_ON_EXIT)
+            || (sessionMode == RESET_AFTER && old.sessionMode == RESET_AFTER && resetAfterMinutes < old.resetAfterMinutes)
             || !packages.containsAll(old.packages) || (!countRecents && old.countRecents)
             || (!blockHome && old.blockHome) || (allowRewards && !old.allowRewards)
             || (old.autoLock && (!autoLock || relockSeconds > old.relockSeconds

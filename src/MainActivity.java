@@ -438,6 +438,7 @@ public final class MainActivity extends Activity {
         picker.appearance(wallpaper, this::render, () -> !store.allLocked());
         alertDefaults(index.group(R.drawable.hb_bell, "Reminders and alarms", "Snooze presets and lock screen",
             "popup sound notifications wake display"));
+        privateSpaceSetting(index);
         index.link(R.drawable.hb_shield, "Permission diagnostics", "Review Android access",
             "alarms schedule exact overlay notifications popup display full screen battery accessibility settings",
             () -> SettingsExtras.diagnostics(this));
@@ -481,9 +482,41 @@ public final class MainActivity extends Activity {
         Ui.add(focus, changeButton("Change unlock requirement", () -> Emergency.configure(this)), 6);
         SettingsExtras.add(this, index);
         index.endAdvanced();
-        SettingsExtras.about(this, index.group(R.drawable.hb_info, "Hour Back 2.8.0",
+        SettingsExtras.about(this, index.group(R.drawable.hb_info, "Hour Back 2.9.0",
             "What’s new and updates", "about version GitHub release changelog"));
         index.finish();
+    }
+
+    private void privateSpaceSetting(SettingsIndex index) {
+        String label = "Do not count Secure Folder / Private Space";
+        LinearLayout panel = index.panel(label + " exclude apps usage access profile samsung motorola time tracking");
+        Ui.pad(panel, 13, 10);
+        CheckBox exclude = check(panel, label, store.excludePrivate);
+        exclude.setEnabled(!store.allLocked());
+        exclude.setOnClickListener(v -> {
+            if (allowChanges()) {
+                store.excludePrivate = exclude.isChecked();
+                store.saveSettings();
+            }
+            render();
+        });
+        if (!store.excludePrivate) {
+            Ui.add(panel, Ui.note(this, "Skip recognized private activity. Detection varies by phone."), 3);
+            return;
+        }
+        boolean access = PrivateSpace.hasAccess(this);
+        String detail = access
+            ? "Usage Access is on. Hour Back counts apps it can confirm in this profile. Work apps and some regular visits may also be skipped."
+            : "Only recognized folder screens are skipped. For apps installed in both places, allow Usage Access for Hour Back.";
+        Ui.add(panel, Ui.note(this, detail), 4);
+        Ui.add(panel, Ui.note(this, "Usage Access lets Hour Back check recent app openings on this phone. Some phones report both copies alike."), 6);
+        Ui.add(panel, changeButton(access ? "Manage Usage Access" : "Open Usage Access", () -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
+            } catch (android.content.ActivityNotFoundException | SecurityException missing) {
+                toast("Look for Usage Access in Android Settings → Special app access.");
+            }
+        }), 8);
     }
 
     private void alertDefaults(LinearLayout parent) {
@@ -754,6 +787,7 @@ public final class MainActivity extends Activity {
         }
         EditText allowance = field(use, "Use (min)", current == null ? "20" : String.valueOf(current.allowanceMinutes), true);
         EditText block = field(rest, "Break (min)", current == null ? "10" : String.valueOf(current.blockMinutes), true);
+        SessionOptions session = new SessionOptions(form, current);
         Set<String> selected = new LinkedHashSet<>();
         if (current != null) {
             selected.addAll(current.packages);
@@ -875,7 +909,7 @@ public final class MainActivity extends Activity {
             limiter.message = message.getText().toString().trim();
             limiter.folder = folder.getText().toString().trim();
             if (allow != null) limiter.allowRewards = allow.isChecked();
-            if (!completion.applyTo(limiter) || !options.applyTo(limiter)) return;
+            if (!session.applyTo(limiter) || !completion.applyTo(limiter) || !options.applyTo(limiter)) return;
             String oldImage = limiter.image;
             limiter.image = art.id();
             if (LimitOptions.defer(store,current,limiter,System.currentTimeMillis())) {
@@ -887,6 +921,7 @@ public final class MainActivity extends Activity {
             // Save it before releasing grants that the new settings may reuse.
             String oldPending = current == null ? "" : LimitOptions.pendingImage(current);
             Trash.artChanged(this, current, limiter);
+            limiter.observeScreen(getPackageName(), System.currentTimeMillis());
             store.limiters.put(limiter.id, limiter);
             store.saveLimiters();
             if (!oldPending.isEmpty()) Backdrop.delete(this, oldPending);

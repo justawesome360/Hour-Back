@@ -51,7 +51,10 @@ final class SettingsExtras {
     static void about(MainActivity activity, LinearLayout parent) {
         LinearLayout about = parent;
         Ui.add(about, Ui.button(activity, "What’s new", () -> {
-            String notes = "2.8.0\nChoose Customize alert in a limiter to save your sound and message. " +
+            String notes = "2.9.0\nEdit a limiter and choose How to count time. Add up visits, start fresh on exit, " +
+                "reset after a break or earn back a second for every second away.\n\n" +
+                "In Settings, you can exclude Secure Folder and Private Space activity where Android allows it.\n\n" +
+                "2.8.0\nChoose Customize alert in a limiter to save your sound and message. " +
                 "Leave Notify after every block off to use it only when you tap Notify for this block.\n\n" +
                 "The new layout keeps tabs at the bottom. Find a setting by name, check the time left on your limits, " +
                 "and browse Stats by timeline or app.\n\n" +

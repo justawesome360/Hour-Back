@@ -12,6 +12,8 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.view.accessibility.AccessibilityEvent;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public final class LimiterService extends AccessibilityService {
     private static final String PREFERRED_CHANGED = "android.intent.action.ACTION_PREFERRED_ACTIVITY_CHANGED";
@@ -34,10 +36,14 @@ public final class LimiterService extends AccessibilityService {
     private boolean registered;
     private boolean reminded;
     private boolean homePending;
+    private static final ExecutorService PROFILE_CHECKS = Executors.newSingleThreadExecutor();
+    private volatile ProfileCheck profileRetry;
+    private int verifiedWindow = -1;
     private final Runnable checkHome = () -> {
         homePending = false;
         String foreground = usage.current();
         if (interactive() && ScreenContext.HOME.equals(foreground)) {
+            observeSessions(foreground, false);
             Limiter pending = pendingBlock;
             pendingBlock = null;
             long now = System.currentTimeMillis();
@@ -114,10 +120,12 @@ public final class LimiterService extends AccessibilityService {
             sentHomeAt = 0;
             openingRecentsUntil = 0;
             suspendWindow(uptime);
+            observeSessions(":asleep", false);
         } else usage.suspend(uptime);
     }
 
     private void suspendWindow(long at) {
+        cancelProfileRetry();
         usage.suspend(at);
         Stats.endSession(this);
         countdown.close();
@@ -141,6 +149,7 @@ public final class LimiterService extends AccessibilityService {
         suspendWindow(SystemClock.uptimeMillis());
         phoneState = new PhoneState();
         asleep = !observePhone();
+        if (asleep) observeSessions(":asleep", false);
         popup = new BlockPopup(this, store);
         screens = new ScreenContext(this);
         connected = true;
@@ -186,6 +195,10 @@ public final class LimiterService extends AccessibilityService {
         if (usage.outdated(eventAt)) return;
         String next = screens.identify(event, usage.current());
         if (next == null) return;
+        if (store.excludePrivate && event.getPackageName() != null
+                && PrivateSpace.container(event.getPackageName().toString(), String.valueOf(event.getClassName()))) {
+            next = PrivateSpace.EXCLUDED;
+        }
         // Home cannot spend app time. Its popup must survive launcher child
         // windows and the notification shade without being torn down and
         // requested again. Real app, Settings and Recents events still win.
@@ -197,25 +210,104 @@ public final class LimiterService extends AccessibilityService {
             suspendWindow(Math.min(eventAt, uptime));
             return;
         }
+        if (store.excludePrivate && !next.startsWith(":") && !getPackageName().equals(next)) {
+            int window = event.getWindowId();
+            boolean samePackage = next.equals(usage.current());
+            boolean verified = samePackage && window >= 0 && window == verifiedWindow;
+            if (!verified && PrivateSpace.hasAccess(this)) {
+                // Never charge a window while its profile is uncertain.
+                sample(uptime, eventAt);
+                returnToHome = false;
+                suspendWindow(eventAt);
+                ProfileCheck check = new ProfileCheck(next, event.getClassName().toString(), window, eventAt);
+                profileRetry = check;
+                // A second window from the same package can be a different copy.
+                // Allow Android time to post the old activity's pause.
+                if (samePackage) handler.postDelayed(check, 300);
+                else check.run();
+                return;
+            }
+        }
         transition(next, eventAt);
     }
 
+    private void cancelProfileRetry() {
+        if (profileRetry != null) handler.removeCallbacks(profileRetry);
+        profileRetry = null;
+    }
+
+    // UsageStats may lag behind accessibility, particularly during startup.
+    // Query off the service thread and discard answers after a newer window,
+    // lock or interruption. Never revive a stale foreground event.
+    private final class ProfileCheck implements Runnable {
+        final String pkg, activity;
+        final int window;
+        final long eventAt;
+        int retries;
+
+        ProfileCheck(String pkg, String activity, int window, long eventAt) {
+            this.pkg = pkg;
+            this.activity = activity;
+            this.window = window;
+            this.eventAt = eventAt;
+        }
+
+        @Override public void run() {
+            if (profileRetry != this) return;
+            PROFILE_CHECKS.execute(() -> {
+                if (profileRetry != this) return;
+                boolean local = PrivateSpace.local(LimiterService.this, pkg, activity);
+                handler.post(() -> finishCheck(local));
+            });
+        }
+
+        private void finishCheck(boolean local) {
+            if (profileRetry != this) return;
+            if (!interactive() || usage.delayed(eventAt, SystemClock.uptimeMillis())) {
+                cancelProfileRetry();
+            } else if (local) {
+                transition(pkg, eventAt);
+                if (pkg.equals(usage.current())) verifiedWindow = window;
+            } else if (retries < 2) {
+                handler.postAtTime(this, eventAt + (retries++ == 0 ? 650 : 2_200));
+            } else {
+                transition(PrivateSpace.EXCLUDED, eventAt);
+            }
+        }
+    }
+
+    private boolean observeSession(Limiter rule, String next, long now) {
+        // Launchers can report Home on the way to Overview. Wait for the
+        // existing Home confirmation before ending a session that includes it.
+        if (rule.countRecents && homePending && ScreenContext.HOME.equals(next)) return false;
+        return rule.observeScreen(next, now);
+    }
+
+    private void observeSessions(String next, boolean opening) {
+        long now = System.currentTimeMillis();
+        boolean modified = false;
+        for (Limiter rule : store.limiters.values()) {
+            // A wake can resume the same visit without spending another launch.
+            modified |= observeSession(rule, next, now);
+            if (opening && !store.bypass(rule, next, now)) modified |= rule.opened(next, now);
+        }
+        if (modified) store.saveLimiters();
+    }
+
     private void transition(String next, long eventAt) {
+        cancelProfileRetry();
         long uptime = SystemClock.uptimeMillis();
         Limiter activated = sample(uptime, eventAt);
         boolean changed = !next.equals(usage.current());
+        if (changed) verifiedWindow = -1;
         boolean opening = usage.enter(next, eventAt, uptime);
         if (changed) {
+            homePending = ScreenContext.HOME.equals(next);
             Stats.endSession(this);
             IntentPrompt.close();
         }
+        observeSessions(next, opening);
         if (opening) {
-            long now = System.currentTimeMillis();
-            boolean modified = false;
-            for (Limiter rule : store.limiters.values()) {
-                if (!store.bypass(rule,next,now)) modified |= rule.opened(next,now);
-            }
-            if (modified) store.saveLimiters();
             if (!next.startsWith(":")) {
                 Stats.usage(this,next,0,true);
                 Alerts.onApp(this,next,0,true);
@@ -225,7 +317,6 @@ public final class LimiterService extends AccessibilityService {
         if (changed) {
             // A launcher can announce its own activity briefly while switching to Overview.
             handler.removeCallbacks(checkHome);
-            homePending = ScreenContext.HOME.equals(next);
             if (homePending) {
                 handler.postDelayed(checkHome, Math.max(400L, openingRecentsUntil - SystemClock.elapsedRealtime()));
             } else {
@@ -287,6 +378,8 @@ public final class LimiterService extends AccessibilityService {
         Limiter activated = null;
         boolean changed = false;
         for (Limiter limiter : store.limiters.values()) {
+            // A delayed edit can change the group without a window transition.
+            changed |= observeSession(limiter, foreground, now);
             if (store.bypass(limiter,foreground,now)) continue;
             long activeSince = Math.max(now - elapsed, Math.max(limiter.pauseUntil, limiter.blockUntil));
             activeSince = Math.max(activeSince, store.unlockUntil);
@@ -387,6 +480,7 @@ public final class LimiterService extends AccessibilityService {
             sentHomeAt = SystemClock.elapsedRealtime();
             long uptime = SystemClock.uptimeMillis();
             usage.enter(ScreenContext.HOME, uptime, uptime);
+            observeSessions(ScreenContext.HOME, false);
             returnToHome = false;
             awaitHome(rule);
             return;
@@ -490,6 +584,7 @@ public final class LimiterService extends AccessibilityService {
 
     @Override
     public void onDestroy() {
+        cancelProfileRetry();
         connected = false;
         Stats.endSession(this);
         countdown.close();

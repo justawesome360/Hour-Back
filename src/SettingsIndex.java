@@ -93,11 +93,16 @@ final class SettingsIndex {
         return entry(icon, label, description, terms, null);
     }
 
-    private LinearLayout entry(int icon, String name, String detail, String terms, Runnable action) {
+    LinearLayout panel(String terms) {
         LinearLayout group = Ui.column(activity);
         group.setBackground(Ui.surface(activity, Backdrop.cardColor(activity, false), Ui.line(), 16));
         Ui.add(inAdvanced ? advanced.body : parent, group, 9);
-        entries.add(new Entry(name + " " + detail + " " + terms, group, inAdvanced));
+        entries.add(new Entry(terms, group, inAdvanced));
+        return group;
+    }
+
+    private LinearLayout entry(int icon, String name, String detail, String terms, Runnable action) {
+        LinearLayout group = panel(name + " " + detail + " " + terms);
         LinearLayout header = Ui.row(activity);
         header.setBackground(Ui.touch(activity,0,16));
         Ui.pad(header, 13, 13);
