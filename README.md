@@ -51,7 +51,7 @@ To download the latest version, do NOT download the source code. Unless you wann
 
 # Other:
 
-### Getting started with 2.8.1
+### Getting started with 2.8.2
 
 Open the signed APK linked at the top of the [latest release](https://github.com/justawesome360/Hour-Back/releases/latest). Tap **Update** on an existing installation. Your old limiters, alarms and reminders carry over. No account or Internet permission is required. The update button opens GitHub in your browser.
 
@@ -174,7 +174,7 @@ Enable **Hour Back app limiter** under Android Accessibility. On some phones, tr
 
 - Choose a group of apps and a shared allowance and break. In **Advanced features**, add a daily budget, reset time, rollover cap, opening limit, weekday schedule, increasing block duration or continuous time away. The base allowance still applies. Returning too soon can restart a continuous break.
 - Choose warning times, ask for an intention and session length before opening, or delay changes that relax a limit. Place limiters in folders, hold and drag a title to reorder, or use **More → Preview blocker**. Duplicates start disabled with a fresh budget and opening count.
-- A block can lock a single limiter, all settings or neither. If Home is blocked, dismissing the popup on Home brings it back. **Launch an app** shows a grid of shortcuts. Existing limits still apply. With Recents counting enabled, reaching a limit there takes you Home once. You can reopen Recents. Detection depends on your launcher.
+- A block can lock a single limiter, all settings or neither. If Home is blocked, the popup stays available on Home until the break ends. Dismissing it there brings it back. Use **Open Hour Back**, **Emergency unlock** or an allowed shortcut to leave the popup. **Launch an app** shows a grid of shortcuts. Existing limits still apply. With Recents counting enabled, reaching a limit there takes you Home once. You can reopen Recents. Detection depends on your launcher.
 - In **Tools → Advanced features → Website blocking**, optionally configure domains, then enable **Hour Back website filter** separately in Accessibility. This permission allows screen access. The filter checks supported browser address bars locally and sends Back on a match. Hidden address bars, embedded views, browser versions and unsupported browsers can prevent detection. The filter does not log URLs.
 
 ### Tools
@@ -198,7 +198,7 @@ Automatic local backups keep up to three changed settings snapshots. Export a ZI
 
 ### Building from source
 
-Use a JDK, Android SDK Platform 35, Build Tools 35.0.0 and zip. Set `ANDROID_HOME`, `APK_KEYSTORE` and `APK_KEY_ALIAS` and run `./build.sh`. The signed APK goes to `build/hour-back-2.8.1.apk`. Keep the signing key private and use the same one for future releases. Minimum Android version is 6.0 (API 23). Quick Settings tiles require Android 7 or later.
+Use a JDK, Android SDK Platform 35, Build Tools 35.0.0 and zip. Set `ANDROID_HOME`, `APK_KEYSTORE` and `APK_KEY_ALIAS` and run `./build.sh`. The signed APK goes to `build/hour-back-2.8.2.apk`. Keep the signing key private and use the same one for future releases. Minimum Android version is 6.0 (API 23). Quick Settings tiles require Android 7 or later.
 
 Run the core checks in Bash with a JDK and Android SDK.
 

@@ -396,9 +396,8 @@ final class BlockPopup {
 
     private void emergency() {
         if (preview || !visible()) return;
+        service.leavePopup(() -> Emergency.request(service));
         close();
-        service.leavingPopup();
-        Emergency.request(service);
     }
 
     private Button control(LinearLayout parent, String text, Runnable action) {
@@ -413,8 +412,8 @@ final class BlockPopup {
             return;
         }
         String id = limiter.id;
-        close();
         service.openHourBack(id, control);
+        close();
     }
 
     private void addLauncher(Limiter rule, LinearLayout card) {
@@ -505,8 +504,7 @@ final class BlockPopup {
         Intent intent = service.getPackageManager().getLaunchIntentForPackage(pkg);
         if (intent != null) {
             try {
-                service.leavingPopup();
-                service.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                service.leavePopup(() -> service.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
                 close();
                 return;
             } catch (ActivityNotFoundException | SecurityException unavailable) {

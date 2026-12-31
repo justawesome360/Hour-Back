@@ -186,6 +186,11 @@ public final class LimiterService extends AccessibilityService {
         if (usage.outdated(eventAt)) return;
         String next = screens.identify(event, usage.current());
         if (next == null) return;
+        // Home cannot spend app time. Its popup must survive launcher child
+        // windows and the notification shade without being torn down and
+        // requested again. Real app, Settings and Recents events still win.
+        if (ScreenContext.UNKNOWN.equals(next) && homePopupVisible()
+                && screens.homeInterruption(event, popup.hosted())) return;
         long uptime = SystemClock.uptimeMillis();
         if (ScreenContext.UNKNOWN.equals(next) || usage.delayed(eventAt, uptime)) {
             returnToHome = false;
@@ -446,28 +451,39 @@ public final class LimiterService extends AccessibilityService {
         }
     }
 
-    // A timer tick can run before Android announces a newly launched activity.
-    // Don't put a second Home dialog over it while the switch is in flight.
-    void leavingPopup() {
+    // A cold start may take several seconds. Once Android accepts the launch,
+    // wait for a real window announcement instead of assuming we're still on
+    // Home after a timeout. Failed launches leave the current controls intact.
+    void leavePopup(Runnable launch) {
+        long requestedAt = SystemClock.uptimeMillis();
+        launch.run();
         if (ScreenContext.HOME.equals(usage.current())) {
+            usage.suspend(requestedAt);
             pendingBlock = null;
-            homePending = true;
+            homePending = false;
             handler.removeCallbacks(checkHome);
-            handler.postDelayed(checkHome, 2_000);
         }
     }
 
     void openHourBack(String id, String control) {
-        leavingPopup();
         Intent intent = new Intent(this, MainActivity.class)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         if (id != null) {
             intent.putExtra("limiter", id).putExtra("control", control);
         }
-        startActivity(intent);
+        leavePopup(() -> startActivity(intent));
+    }
+
+    private boolean homePopupVisible() {
+        return ScreenContext.HOME.equals(usage.current()) && popup != null && popup.visible();
     }
 
     @Override public void onInterrupt() {
+        // Android can interrupt accessibility feedback without changing apps.
+        if (homePopupVisible() && interactive()) {
+            popup.pauseTimer();
+            return;
+        }
         returnToHome = false;
         suspendWindow(SystemClock.uptimeMillis());
     }

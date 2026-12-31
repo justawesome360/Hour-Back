@@ -69,20 +69,31 @@ final class ScreenContext {
         return protectedApps.contains(pkg);
     }
 
+    // Only used after identification failed. The normal activity host goes
+    // below System UI and stops on navigation. An overlay has no such guard.
+    boolean homeInterruption(AccessibilityEvent event, boolean hosted) {
+        CharSequence source = event.getPackageName();
+        String pkg = source == null ? "" : source.toString();
+        return homePackages.contains(pkg)
+            || (hosted && (pkg.isEmpty() || "com.android.systemui".equals(pkg)));
+    }
+
     // null means a known transient event. UNKNOWN means a real change may
     // have happened, so it is unsafe to keep billing the previous window.
     String identify(AccessibilityEvent event, String current) {
-        if (event.getPackageName() == null || event.getClassName() == null) return UNKNOWN;
+        if (event.getPackageName() == null) return UNKNOWN;
         String pkg = event.getPackageName().toString();
+        boolean own = pkg.equals(context.getPackageName());
+        if (event.getClassName() == null) return own ? null : UNKNOWN;
         String name = event.getClassName().toString();
-        if (pkg.isEmpty() || name.isEmpty()) return UNKNOWN;
+        if (pkg.isEmpty() || name.isEmpty()) return own ? null : UNKNOWN;
         // Pane announcements include disappearing views and title changes
         // inside an activity. They are not evidence of an app opening.
         if ((event.getContentChangeTypes() & (AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_DISAPPEARED
                 | AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_TITLE
                 | AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_APPEARED)) != 0) return null;
         // The transient dialog belongs to the underlying screen for enforcement.
-        if (BlockActivity.class.getName().equals(name) && pkg.equals(context.getPackageName())) return null;
+        if (own && BlockActivity.class.getName().equals(name)) return null;
         if (name.equals("android.inputmethodservice.SoftInputWindow")
                 || name.equals("android.widget.Toast")
                 || "com.android.systemui".equals(pkg) && (name.contains("VolumeDialog")
@@ -106,16 +117,17 @@ final class ScreenContext {
         if (settingsPackages.contains(pkg)) {
             return SETTINGS;
         }
-        if (pkg.equals(context.getPackageName()) && !name.startsWith(pkg + ".")) {
+        if (own && !name.startsWith(pkg + ".")) {
             return null;
         }
         try {
             context.getPackageManager().getActivityInfo(component, 0);
             return pkg;
         } catch (PackageManager.NameNotFoundException | SecurityException ignored) {
-            // A dialog inside the current app need not be a declared activity.
-            // Another package may be invisible to PackageManager on Android 11+.
-            return pkg.equals(current) ? null : UNKNOWN;
+            // Android reports our dialog's concrete class (e.g. OverlayWindows$1)
+            // even while the underlying screen is Home. Only a declared activity
+            // such as MainActivity or EmergencyActivity is a switch into Hour Back.
+            return own || pkg.equals(current) ? null : UNKNOWN;
         }
     }
 }
