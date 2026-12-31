@@ -546,14 +546,8 @@ public final class MainActivity extends Activity {
 
     private void duplicate(Limiter source) {
         if (!allowChanges() || store.locked(source)) return;
-        Limiter copy = Store.copy(source);
-        copy.title = source.title + " (copy)";
-        copy.id = UUID.randomUUID().toString();
+        Limiter copy = Store.duplicate(source);
         copy.image = Backdrop.copy(this, source.image);
-        copy.enabled = false;
-        copy.clearUsage();
-        copy.focusUntil = copy.changeAt = 0;
-        copy.change = copy.changeDetails = "";
         store.limiters.put(copy.id,copy);
         store.saveLimiters();
         render();

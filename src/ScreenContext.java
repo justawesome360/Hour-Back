@@ -17,6 +17,7 @@ import java.util.Set;
 final class ScreenContext {
     static final String HOME = ":home";
     static final String SETTINGS = ":settings";
+    static final String UNKNOWN = ":unknown";
     private final Context context;
     private final Set<ComponentName> homeComponents = new HashSet<>();
     private final Set<String> homePackages = new HashSet<>();
@@ -68,14 +69,27 @@ final class ScreenContext {
         return protectedApps.contains(pkg);
     }
 
-    String identify(AccessibilityEvent event) {
+    // null means a known transient event. UNKNOWN means a real change may
+    // have happened, so it is unsafe to keep billing the previous window.
+    String identify(AccessibilityEvent event, String current) {
+        if (event.getPackageName() == null || event.getClassName() == null) return UNKNOWN;
         String pkg = event.getPackageName().toString();
         String name = event.getClassName().toString();
+        if (pkg.isEmpty() || name.isEmpty()) return UNKNOWN;
+        // Pane announcements include disappearing views and title changes
+        // inside an activity. They are not evidence of an app opening.
+        if ((event.getContentChangeTypes() & (AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_DISAPPEARED
+                | AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_TITLE
+                | AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_APPEARED)) != 0) return null;
         // The transient dialog belongs to the underlying screen for enforcement.
         if (BlockActivity.class.getName().equals(name) && pkg.equals(context.getPackageName())) return null;
+        if (name.equals("android.inputmethodservice.SoftInputWindow")
+                || name.equals("android.widget.Toast")
+                || "com.android.systemui".equals(pkg) && (name.contains("VolumeDialog")
+                    || name.endsWith(".VolumePanel"))) return null;
         boolean launcher = homePackages.contains(pkg);
         if (launcher || "com.android.systemui".equals(pkg) || pkg.endsWith(".recents")) {
-            String type = name.toLowerCase(Locale.ROOT);
+            String type = name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
             if (type.contains("recents") || type.contains("overview") || type.contains("recentapps")) {
                 return Limiter.RECENTS;
             }
@@ -98,9 +112,10 @@ final class ScreenContext {
         try {
             context.getPackageManager().getActivityInfo(component, 0);
             return pkg;
-        } catch (PackageManager.NameNotFoundException ignored) {
-            // Ignore transient windows such as the keyboard and volume controls.
-            return null;
+        } catch (PackageManager.NameNotFoundException | SecurityException ignored) {
+            // A dialog inside the current app need not be a declared activity.
+            // Another package may be invisible to PackageManager on Android 11+.
+            return pkg.equals(current) ? null : UNKNOWN;
         }
     }
 }

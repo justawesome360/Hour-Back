@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.UUID;
 
 final class Store {
     private static Store instance;
@@ -183,6 +184,23 @@ final class Store {
         } catch (JSONException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    // A duplicate has its own budget and opening limits. Editing or toggling
+    // an existing rule must keep those counters.
+    static Limiter duplicate(Limiter source) {
+        Limiter copy = copy(source);
+        copy.id = UUID.randomUUID().toString();
+        copy.title = source.title + " (copy)";
+        copy.enabled = false;
+        copy.clearUsage();
+        copy.focusUntil = copy.changeAt = 0;
+        copy.change = copy.changeDetails = "";
+        copy.dayStart = copy.dayEnd = copy.dailyUsed = copy.carried = 0;
+        copy.launchEnd = 0;
+        copy.strikes = copy.launches = 0;
+        copy.refresh(System.currentTimeMillis());
+        return copy;
     }
 
     private void restoreSignals(JSONArray data) {
