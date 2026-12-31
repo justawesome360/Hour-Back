@@ -51,7 +51,7 @@ To download the latest version, do NOT download the source code. Unless you wann
 
 # Other:
 
-### Getting started with 2.9.2
+### Getting started with 2.9.3
 
 Open the signed APK linked at the top of the [latest release](https://github.com/justawesome360/Hour-Back/releases/latest). Tap **Update** on an existing installation. Your old limiters, alarms and reminders carry over. No account or Internet permission is required. The update button opens GitHub in your browser.
 
@@ -115,7 +115,7 @@ The alert follows the actual block end, including extensions. Disabling or delet
 
 When a reminder or alarm goes off, tap **More snooze options**. From a notification, tap **More times** to open the alert first. Choose one minute, one, two or ten hours, one day, or tomorrow at 10 AM, 11 AM or 8 PM. For a different time, use **Delay**, **Tomorrow** or **Date**. Snoozing once leaves your usual quick snooze and repeat schedule in place.
 
-Use **Save as preset** for a delay or tomorrow’s clock time. Add or remove choices in **Reminders → Advanced features → Snooze presets**. Alarms share the same list. Presets stay on this device.
+Use **Save as preset** for a delay or tomorrow’s clock time. Open **Settings → Reminders and alarms → Snooze presets** to add, remove or reorder choices. Use the up and down arrows under **Saved choices** to put your favorites first. The order saves immediately on this device and appears under **More snooze options** for both reminders and alarms. Each alert keeps its usual one-tap snooze duration.
 
 ### Where did my completed reminder go?
 
@@ -223,7 +223,7 @@ Automatic local backups keep up to three changed settings snapshots. Export a ZI
 
 ### Building from source
 
-Use a JDK, Android SDK Platform 35, Build Tools 35.0.0 and zip. Set `ANDROID_HOME`, `APK_KEYSTORE` and `APK_KEY_ALIAS` and run `./build.sh`. The signed APK goes to `build/hour-back-2.9.2.apk`. Keep the signing key private and use the same one for future releases. Minimum Android version is 6.0 (API 23). Quick Settings tiles require Android 7 or later.
+Use a JDK, Android SDK Platform 35, Build Tools 35.0.0 and zip. Set `ANDROID_HOME`, `APK_KEYSTORE` and `APK_KEY_ALIAS` and run `./build.sh`. The signed APK goes to `build/hour-back-2.9.3.apk`. Keep the signing key private and use the same one for future releases. Minimum Android version is 6.0 (API 23). Quick Settings tiles require Android 7 or later.
 
 Run the core checks in Bash with a JDK and Android SDK.
 

@@ -1,11 +1,32 @@
 package com.justawesome360.comingsoon;
 
+import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.LinkedHashMap;
 import java.util.TimeZone;
 import static com.justawesome360.comingsoon.SnoozeTime.*;
 
 public final class SnoozeTimeTest {
+    private static void presetOrder() {
+        ArrayList<String> keys = new ArrayList<>(parse("0/5,1/2,3/600,2/1").keySet());
+        assert move(keys, "3/600", -1) == 1;
+        assert move(keys, "3/600", -1) == 0;
+        assert move(keys, "3/600", -1) == -1;
+        assert move(keys, "1/2", 1) == 3;
+        assert move(keys, "1/2", 1) == -1;
+        assert move(keys, "0/99", 1) == -1;
+        assert move(keys, "3/600", 2) == -1;
+        String saved = String.join(",", keys);
+        assert saved.equals("3/600,0/5,2/1,1/2");
+        assert new ArrayList<>(parse(saved).keySet()).equals(keys);
+
+        keys.clear();
+        assert move(keys, "0/5", 1) == -1;
+        keys.add("0/5");
+        assert move(keys, "0/5", 1) == -1 && move(keys, "0/5", -1) == -1;
+        assert keys.size() == 1 && keys.get(0).equals("0/5");
+    }
+
     private static long date(int y, int m, int d, int h, int minute) {
         Calendar c = Calendar.getInstance();
         c.clear();
@@ -16,6 +37,7 @@ public final class SnoozeTimeTest {
     public static void main(String[] args) throws Exception {
         TimeZone old = TimeZone.getDefault();
         try {
+            presetOrder();
             TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"));
             long now = date(2026, 12, 31, 23, 59) + 12998;
             LinkedHashMap<String, SnoozeTime> presets = parse(DEFAULTS);

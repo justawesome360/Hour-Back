@@ -437,7 +437,7 @@ public final class MainActivity extends Activity {
             "picture image contrast saturation dim bokeh gaussian wallpaper");
         picker.appearance(wallpaper, this::render, () -> !store.allLocked());
         alertDefaults(index.group(R.drawable.hb_bell, "Reminders and alarms", "Snooze presets and lock screen",
-            "popup sound notifications wake display"));
+            "popup sound notifications wake display reorder snooze presets"));
         privateSpaceSetting(index);
         index.link(R.drawable.hb_shield, "Permission diagnostics", "Review Android access",
             "alarms schedule exact overlay notifications popup display full screen battery accessibility settings",
@@ -482,7 +482,7 @@ public final class MainActivity extends Activity {
         Ui.add(focus, changeButton("Change unlock requirement", () -> Emergency.configure(this)), 6);
         SettingsExtras.add(this, index);
         index.endAdvanced();
-        SettingsExtras.about(this, index.group(R.drawable.hb_info, "Hour Back 2.9.2",
+        SettingsExtras.about(this, index.group(R.drawable.hb_info, "Hour Back 2.9.3",
             "What’s new and updates", "about version GitHub release changelog"));
         index.finish();
     }

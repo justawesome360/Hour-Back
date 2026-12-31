@@ -6,13 +6,16 @@ import android.app.KeyguardManager;
 import android.app.TimePickerDialog;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Build;
 import android.text.TextUtils;
 import android.text.format.DateFormat;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.Toast;
+import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.LinkedHashMap;
@@ -34,7 +37,7 @@ final class SnoozeOptions {
 
     static void open(Activity activity) {
         Panel dialog = new Panel(activity, "Snooze presets");
-        dialog.text("These choices appear under More snooze options on all reminders and alarms. Changes are saved immediately.");
+        dialog.text("Use the arrows to reorder the choices under More snooze options for all reminders and alarms. Changes save immediately.");
         new SnoozeOptions(dialog.box, null, null);
         dialog.open();
     }
@@ -133,16 +136,17 @@ final class SnoozeOptions {
     private void refresh() {
         presets.removeAllViews();
         LinearLayout pair = null;
-        for (SnoozeTime item : entries().values()) {
+        LinkedHashMap<String, SnoozeTime> saved = entries();
+        for (SnoozeTime item : saved.values()) {
             String title = label(item);
             if (signal == null) {
-                LinearLayout row = new LinearLayout(c);
-                row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                int index = presets.getChildCount();
+                LinearLayout row = Ui.row(c);
                 expand(row, Ui.label(c, title, 14, Ui.TEXT, false));
-                Button remove = Ui.button(c, "Remove", () -> change(item, false));
-                remove.setContentDescription("Remove " + title);
-                row.addView(remove);
-                Ui.add(presets, row, 0);
+                action(row, R.drawable.hb_up, "Move " + title + " up", index > 0, () -> move(item, -1));
+                action(row, R.drawable.hb_down, "Move " + title + " down", index + 1 < saved.size(), () -> move(item, 1));
+                action(row, R.drawable.hb_trash, "Remove " + title, true, () -> change(item, false));
+                Ui.add(presets, row, 4);
             } else {
                 Button preset = Ui.button(c, title, () -> snooze(item.due(System.currentTimeMillis())));
                 if (item.unit == TOMORROW) {
@@ -163,12 +167,46 @@ final class SnoozeOptions {
         }
     }
 
+    private void action(LinearLayout row, int icon, String description, boolean enabled, Runnable click) {
+        boolean remove = icon == R.drawable.hb_trash;
+        ImageButton button = new ImageButton(c);
+        button.setBackground(Ui.touch(c, remove ? 0 : Ui.line(), 12));
+        button.setPadding(0, 0, 0, 0);
+        button.setImageDrawable(Ui.icon(c, icon, remove ? Ui.MUTED : Ui.MINT, remove ? 20 : 24));
+        button.setContentDescription(description);
+        if (Build.VERSION.SDK_INT >= 26) button.setTooltipText(description);
+        button.setEnabled(enabled);
+        button.setAlpha(enabled ? 1f : 0.3f);
+        button.setOnClickListener(v -> click.run());
+        int size = Ui.dp(c, 48);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(size, size);
+        params.setMarginStart(Ui.dp(c, remove ? 8 : 4));
+        row.addView(button, params);
+    }
+
+    private boolean canChange() {
+        if (editable()) return true;
+        toast("Unlock your phone or wait for this break to end to change presets.");
+        return false;
+    }
+
+    private void save(Iterable<String> keys) {
+        prefs.edit().putString("choices", TextUtils.join(",", keys)).apply();
+        refresh();
+    }
+
+    private void move(SnoozeTime item, int step) {
+        if (!canChange()) return;
+        ArrayList<String> keys = new ArrayList<>(entries().keySet());
+        int target = SnoozeTime.move(keys, item.key(), step);
+        if (target < 0) return;
+        save(keys);
+        Advanced.reveal(presets.getChildAt(target));
+        presets.announceForAccessibility(label(item) + ", position " + (target + 1) + " of " + keys.size());
+    }
+
     private void change(SnoozeTime item, boolean add) {
-        if (item == null) return;
-        if (!editable()) {
-            toast("Unlock your phone or wait for this break to end to change presets.");
-            return;
-        }
+        if (item == null || !canChange()) return;
         LinkedHashMap<String, SnoozeTime> saved = entries();
         if (add) {
             if (saved.containsKey(item.key())) {
@@ -177,8 +215,7 @@ final class SnoozeOptions {
             }
             saved.put(item.key(), item);
         } else saved.remove(item.key());
-        prefs.edit().putString("choices", TextUtils.join(",", saved.keySet())).apply();
-        refresh();
+        save(saved.keySet());
         toast((add ? "Saved " : "Removed ") + label(item));
     }
 

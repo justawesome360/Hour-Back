@@ -1,7 +1,9 @@
 package com.justawesome360.comingsoon;
 
 import java.util.Calendar;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 
 /** A preset describes a delay or tomorrow's local clock time, never a stale timestamp. */
 final class SnoozeTime {
@@ -37,6 +39,15 @@ final class SnoozeTime {
             }
         }
         return choices;
+    }
+
+    // Use the preset's key, since another alert can add choices while the editor is open.
+    static int move(List<String> keys, String key, int step) {
+        int from = keys.indexOf(key);
+        int to = from + step;
+        if (from < 0 || (step != -1 && step != 1) || to < 0 || to >= keys.size()) return -1;
+        Collections.swap(keys, from, to);
+        return to;
     }
 
     long due(long now) {

@@ -51,7 +51,8 @@ final class SettingsExtras {
     static void about(MainActivity activity, LinearLayout parent) {
         LinearLayout about = parent;
         Ui.add(about, Ui.button(activity, "What’s new", () -> {
-            String notes = "2.9.2\nRecents only counts when you enter it directly from a selected app. " +
+            String notes = "2.9.3\nUse the arrows in Snooze presets to put your favorite choices first for reminders and alarms.\n\n" +
+                "2.9.2\nRecents only counts when you enter it directly from a selected app. " +
                 "Hour Back drops stale app reports after sleep or a long delay. Active blocks now show why they started.\n\n" +
                 "2.9.1\nFixed an oversized progress bar that could hide Edit, Pause and More " +
                 "when you had just one limiter.\n\n" +
