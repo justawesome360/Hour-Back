@@ -123,10 +123,12 @@ final class Backdrop {
         SharedPreferences prefs = settings(view.getContext());
         PanelStyle style = PanelStyle.read(prefs);
         boolean photo = blocker || !prefs.getString(PHOTO, "").isEmpty();
-        int tint = style.tint(photo, blocker, prefs.getInt("dim", DEFAULT_DIM));
+        int dim = prefs.getInt("dim", DEFAULT_DIM);
+        int tint = style.tint(photo, blocker, dim);
         int base = prefs.getInt(BLUR, 0);
         surface(view, radius, tint, border || (!blocker && radius > 0 && tint >>> 24 == 255),
             photo && style.strength(base) > base);
+        PanelInk.bind(view, style, photo, dim, Ui.BACKGROUND);
     }
 
     private static void surface(View view, int radius, int tint, boolean border, boolean frost) {
@@ -147,6 +149,7 @@ final class Backdrop {
         if (!photo.isEmpty()) draw(frame, photo, blur, bokeh, values, style, false);
         int tint = style.tint(!photo.isEmpty(), blocker, values.dim);
         surface(sample, 14, tint, false, !photo.isEmpty() && style.strength(blur) > blur);
+        PanelInk.bind(sample, style, !photo.isEmpty(), values.dim, Ui.BACKGROUND);
     }
 
     static void stopPreview(View view) {
@@ -241,6 +244,7 @@ final class Backdrop {
         else if (id.isEmpty() || panels.opacity == 100) content.setBackgroundColor(panels.tint(false, false, 0));
         else draw(content, id, prefs.getInt(BLUR, 0), prefs.getBoolean(BOKEH, false),
             new Adjustments(prefs), panels, true);
+        PanelInk.bind(content, panels, !id.isEmpty(), prefs.getInt("dim", DEFAULT_DIM), Ui.CARD);
     }
 
     private static void draw(View view, String id, int strength, boolean bokeh) {

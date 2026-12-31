@@ -81,6 +81,17 @@ final class BackupData {
         number(appearance, style, PanelStyle.MODE, PanelStyle.ORIGINAL, PanelStyle.CONTRAST);
         number(appearance, style, PanelStyle.OPACITY, 0, 100);
         number(appearance, style, PanelStyle.BLUR, 0, 100);
+        number(appearance, style, PanelStyle.COLOR, 0xff000000, -1);
+        number(appearance, style, PanelStyle.TEXT, 0xff000000, -1);
+        number(appearance, style, PanelStyle.OUTLINE, 0xff000000, -1);
+        number(appearance, style, PanelStyle.WIDTH, 0, PanelStyle.MAX_WIDTH);
+        int panels = style.optInt(PanelStyle.MODE, PanelStyle.ORIGINAL);
+        if (panels != PanelStyle.THEME) style.remove(PanelStyle.COLOR);
+        if (panels == PanelStyle.ORIGINAL) {
+            style.remove(PanelStyle.TEXT);
+            style.remove(PanelStyle.OUTLINE);
+            style.remove(PanelStyle.WIDTH);
+        }
         number(appearance, style, "brightness", -100, 100);
         number(appearance, style, "contrast", 0, 200);
         number(appearance, style, "saturation", 0, 200);

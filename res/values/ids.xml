@@ -1,0 +1,4 @@
+<resources>
+    <item name="panel_ink" type="id" />
+    <item name="panel_lettering" type="id" />
+</resources>

@@ -24,7 +24,7 @@ final class Forms {
     }
 
     static CheckBox check(LinearLayout parent, String label, boolean value) {
-        CheckBox check = new CheckBox(parent.getContext());
+        CheckBox check = new PanelInk.Check(parent.getContext());
         check.setText(label);
         check.setChecked(value);
         Ui.add(parent, check, 4);

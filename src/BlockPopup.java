@@ -138,7 +138,7 @@ final class BlockPopup {
         if (label.contentEquals(endAlert.getText())) return;
         String summary = (on ? "Alert on" : "Alert off") + " · " + BlockEndOptions.summary(limiter);
         endSummary.setText(summary);
-        endSummary.setTextColor(on ? Ui.MINT : Ui.MUTED);
+        PanelInk.updateColor(endSummary, on ? Ui.MINT : Ui.MUTED);
         endAlert.setText(label);
         endAlert.setContentDescription(label + ". " + summary);
     }

@@ -134,7 +134,8 @@ final class Ui {
         Drawable left = view.getCompoundDrawablesRelative()[0];
         view.setCompoundDrawablePadding(dp(view.getContext(), 10));
         view.setCompoundDrawablesRelative(left, null, icon(view.getContext(),
-            open ? R.drawable.hb_up : R.drawable.hb_down, MUTED, 18), null);
+            open ? R.drawable.hb_up : R.drawable.hb_down,
+            view.getTag(R.id.panel_lettering) == null ? MUTED : view.getCurrentTextColor(), 18), null);
     }
 
     static GradientDrawable surface(Context c, int fill, int stroke, int radius) {
@@ -184,7 +185,7 @@ final class Ui {
     }
 
     static TextView label(Context context, CharSequence text, int size, int color, boolean bold) {
-        TextView view = new TextView(context);
+        TextView view = new PanelInk.Label(context);
         view.setText(text);
         textStyle(view, size, bold);
         view.setTextColor(color);
@@ -227,7 +228,7 @@ final class Ui {
     }
 
     static Button button(Context context, String text, Runnable action) {
-        Button button = new Button(context);
+        Button button = new PanelInk.Action(context);
         button.setAllCaps(false);
         button.setStateListAnimator(null);
         button.setBackgroundTintList(null);

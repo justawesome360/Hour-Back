@@ -311,9 +311,13 @@ public final class MainActivity extends Activity {
     private void render() {
         shownTab = tab;
         Backdrop.apply(root);
-        boolean customPanels = PanelStyle.read(Ui.preferences(this)).custom();
+        PanelStyle style = PanelStyle.read(Ui.preferences(this));
+        boolean customPanels = style.custom();
         if (customPanels) Backdrop.panel(toolbar, 0, false, false);
-        else toolbar.setBackground(null);
+        else {
+            toolbar.setBackground(null);
+            PanelInk.bind(toolbar, style, false, 0, Ui.BACKGROUND);
+        }
         int previousY = scroll.getScrollY();
         renderedState = stateKey();
         content.removeAllViews();
@@ -448,8 +452,8 @@ public final class MainActivity extends Activity {
             "dark light AMOLED text font accent transparency launcher columns icons gesture edge width", () -> {
                 if (allowChanges()) Appearance.show(this);
             });
-        index.link(R.drawable.hb_panels, "Panels", "Backing color, opacity and blur",
-            "cards black white contrast transparent readability wallpaper background frosted", () -> {
+        index.link(R.drawable.hb_panels, "Panels", "Panel color, text and outlines",
+            "cards black white color colour contrast transparent readability wallpaper background frosted opacity blur hex outline width", () -> {
                 if (allowChanges()) Panels.show(this, this::render);
             });
         LinearLayout wallpaper = index.group(R.drawable.hb_photo, "Background", "Photo, blur and brightness",
@@ -501,7 +505,7 @@ public final class MainActivity extends Activity {
         Ui.add(focus, changeButton("Change unlock requirement", () -> Emergency.configure(this)), 6);
         SettingsExtras.add(this, index);
         index.endAdvanced();
-        SettingsExtras.about(this, index.group(R.drawable.hb_info, "Hour Back 2.9.4",
+        SettingsExtras.about(this, index.group(R.drawable.hb_info, "Hour Back 2.9.5",
             "What’s new and updates", "about version GitHub release changelog"));
         index.finish();
     }

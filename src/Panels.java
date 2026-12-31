@@ -2,6 +2,7 @@ package com.justawesome360.comingsoon;
 
 import android.app.AlertDialog;
 import android.content.SharedPreferences;
+import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -19,11 +20,13 @@ final class Panels {
     private final boolean blocker;
     private final Backdrop.Adjustments adjustments;
     private final LinearLayout frame, sample;
-    private final TextView hint;
-    private final Button solid, frosted;
-    private final SeekBar opacity, blur;
+    private final TextView hint, widthLabel;
+    private final Button solid, frosted, backing, lettering, stroke;
+    private final SeekBar opacity, blur, width;
     private final CheckBox contrast;
     private boolean original;
+    private int color, text, outline;
+    private static final String PANEL = "Panel color", TEXT = "Text color", OUTLINE = "Text outline";
 
     static void show(MainActivity activity, Runnable changed) {
         new Panels(activity, changed);
@@ -64,17 +67,34 @@ final class Panels {
 
         LinearLayout presets = Ui.row(activity);
         solid = Ui.button(activity, light ? "Solid white" : "Solid black",
-            () -> select(new PanelStyle(PanelStyle.CONTRAST, 100, 0)));
-        frosted = Ui.button(activity, "Frosted", () -> select(new PanelStyle(PanelStyle.THEME, 70, 65)));
+            () -> preset(PanelStyle.CONTRAST, 100, 0));
+        frosted = Ui.button(activity, "Frosted", () -> preset(PanelStyle.THEME, 70, 65));
         Ui.share(presets, solid, 0);
         Ui.share(presets, frosted, 8);
         Ui.add(form, presets, 10);
+        backing = colorButton(form, PANEL);
+        lettering = colorButton(form, TEXT);
+        stroke = colorButton(form, OUTLINE);
+        widthLabel = Ui.label(activity, "", 15, Ui.TEXT, false);
+        Ui.add(form, widthLabel, 10);
+        width = new SeekBar(activity);
+        width.setContentDescription("Outline width");
+        width.setMax(PanelStyle.MAX_WIDTH);
+        width.setMinimumHeight(Ui.dp(activity, 48));
+        width.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onStartTrackingTouch(SeekBar bar) {}
+            public void onStopTrackingTouch(SeekBar bar) {}
+            public void onProgressChanged(SeekBar bar, int progress, boolean user) {
+                if (user) customize();
+            }
+        });
+        Ui.add(form, width, 0);
         contrast = Forms.check(form, light ? "Use white backing" : "Use black backing", false);
         opacity = Appearance.slider(form, "Panel opacity", 0, 100, 0, "%", this::customize);
         blur = Appearance.slider(form, "Panel blur", 0, 100, 0, "%", this::customize);
         hint = Ui.note(activity, "");
         Ui.add(form, hint, 8);
-        Ui.add(form, Ui.note(activity, "Applies to cards and popups. Your wallpaper outside the panels stays the same."), 6);
+        Ui.add(form, Ui.note(activity, "Applies to panel labels in the app and popups. Choose Auto for contrasting text. Slide outline width to zero to turn it off."), 6);
         select(PanelStyle.read(prefs));
         contrast.setOnClickListener(v -> {
             // With an undimmed photo the original panels can be completely
@@ -99,8 +119,68 @@ final class Panels {
         dialog.setOnDismissListener(d -> Backdrop.stopPreview(frame));
     }
 
+    private Button colorButton(LinearLayout form, String name) {
+        Button b = Ui.button(activity, name, () -> choose(name));
+        b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        b.setContentDescription(name);
+        Ui.add(form, b, 3);
+        return b;
+    }
+
+    private void swatch(Button button, String name, int rgb, String value) {
+        GradientDrawable chip = Ui.surface(activity, rgb, Ui.MUTED, 8);
+        int size = Ui.dp(activity, 25);
+        chip.setBounds(0, 0, size, size);
+        button.setText(name + "  ·  " + value);
+        button.setCompoundDrawablePadding(Ui.dp(activity, 10));
+        button.setCompoundDrawablesRelative(chip, null, Ui.icon(activity, R.drawable.hb_forward, Ui.MUTED, 17), null);
+        if (android.os.Build.VERSION.SDK_INT >= 30) button.setStateDescription(value);
+    }
+
+    private int ink(PanelStyle style) {
+        if (style.text != 0) return style.text;
+        if (style.color == 0 && style.width == 0) return Ui.TEXT;
+        return PanelColors.readable(Ui.TEXT, PanelColors.background(style, !photo.isEmpty(), adjustments.dim, Ui.BACKGROUND));
+    }
+
+    private int value(PanelStyle style, String name) {
+        if (PANEL.equals(name)) return style.tint(!photo.isEmpty(), blocker, adjustments.dim) | 0xff000000;
+        if (TEXT.equals(name)) return ink(style);
+        return style.outline != 0 ? style.outline : PanelColors.opposite(ink(style));
+    }
+
+    private void choose(String name) {
+        PanelStyle current = draft();
+        boolean panel = PANEL.equals(name), letters = TEXT.equals(name);
+        new PanelColorPicker(activity, name, value(current, name), panel ? "Theme" : "Auto",
+            new PanelColorPicker.Choice() {
+                private PanelStyle with(int rgb) {
+                    return new PanelStyle(!panel && contrast.isChecked() ? PanelStyle.CONTRAST : PanelStyle.THEME,
+                        panel && rgb != 0 && current.opacity == 0 ? 80 : current.opacity, current.blur,
+                        panel ? rgb : current.color, letters ? rgb : current.text,
+                        panel || letters ? current.outline : rgb,
+                        !panel && !letters && current.width == 0 ? 2 : current.width);
+                }
+                public void preview(TextView sample, int rgb) {
+                    PanelStyle next = with(rgb);
+                    int bg = PanelColors.background(next, !photo.isEmpty(), adjustments.dim, Ui.BACKGROUND);
+                    sample.setBackground(Ui.surface(activity, bg, Ui.line(), 12));
+                    PanelInk.bind(sample, next, !photo.isEmpty(), adjustments.dim, Ui.BACKGROUND);
+                }
+                public void apply(int rgb) { select(with(rgb)); }
+            });
+    }
+
+    private void preset(int mode, int opacity, int blur) {
+        select(new PanelStyle(mode, opacity, blur, 0, text, outline, width.getProgress()));
+    }
+
     private void select(PanelStyle style) {
         original = !style.custom();
+        color = style.color;
+        text = style.text;
+        outline = style.outline;
+        width.setProgress(style.width);
         contrast.setChecked(style.mode == PanelStyle.CONTRAST);
         int alpha = style.tint(!photo.isEmpty(), blocker, adjustments.dim) >>> 24;
         opacity.setProgress(Math.round(alpha * 100 / 255f));
@@ -115,7 +195,7 @@ final class Panels {
 
     private PanelStyle draft() {
         int mode = original ? PanelStyle.ORIGINAL : contrast.isChecked() ? PanelStyle.CONTRAST : PanelStyle.THEME;
-        return new PanelStyle(mode, opacity.getProgress(), blur.getProgress());
+        return new PanelStyle(mode, opacity.getProgress(), blur.getProgress(), color, text, outline, width.getProgress());
     }
 
     private void highlight(Button button, boolean selected) {
@@ -128,11 +208,22 @@ final class Panels {
     private void update() {
         PanelStyle style = draft();
         highlight(solid, style.mode == PanelStyle.CONTRAST && style.opacity == 100);
-        highlight(frosted, style.mode == PanelStyle.THEME && style.opacity == 70 && style.blur == 65);
+        highlight(frosted, style.mode == PanelStyle.THEME && style.color == 0 && style.opacity == 70 && style.blur == 65);
+        swatch(backing, PANEL, value(style, PANEL), style.mode == PanelStyle.CONTRAST ? "Contrast" :
+            style.color == 0 ? "Theme" : PanelStyle.hex(style.color));
+        swatch(lettering, TEXT, ink(style), style.text == 0 ? "Auto" : PanelStyle.hex(style.text));
+        swatch(stroke, OUTLINE, value(style, OUTLINE), style.width == 0 ? "Off" :
+            style.outline == 0 ? "Auto" : PanelStyle.hex(style.outline));
+        String size = style.width == 0 ? "Off" : style.width / 2 + (style.width % 2 == 0 ? "" : ".5") + " dp";
+        widthLabel.setText("Outline width · " + size);
+        if (android.os.Build.VERSION.SDK_INT >= 30) width.setStateDescription(size);
         int baseBlur = prefs.getInt("blur", 0);
         Backdrop.preview(frame, sample, photo, blocker, style, adjustments, baseBlur, prefs.getBoolean("bokeh", false));
         String text;
-        if (photo.isEmpty()) text = "Choose a photo in Background to see the blur.";
+        if (style.text != 0 && PanelColors.contrast(style.text, style.width > 0 ? value(style, OUTLINE) :
+                PanelColors.background(style, !photo.isEmpty(), adjustments.dim, Ui.BACKGROUND)) < 4.5)
+            text = "Low contrast. Try Auto text or a contrasting outline.";
+        else if (photo.isEmpty()) text = "Choose a photo in Background to see the blur.";
         else if (original) text = "Using the original look. Panel opacity follows background dimming.";
         else if (style.opacity == 100) text = "Lower the opacity to see the photo behind the text.";
         else if (baseBlur == 100) text = "Your background is already at maximum blur.";

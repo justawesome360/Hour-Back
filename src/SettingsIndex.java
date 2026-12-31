@@ -111,8 +111,14 @@ final class SettingsIndex {
         if (icon == R.drawable.hb_panels) {
             SharedPreferences prefs = Ui.preferences(activity);
             PanelStyle style = PanelStyle.read(prefs);
-            if (prefs.contains("photo") && prefs.getInt("dim", Backdrop.DEFAULT_DIM) < 60 &&
-                    (!style.custom() || style.opacity < 70)) fill = Ui.CARD;
+            boolean photo = prefs.contains("photo");
+            int dim = prefs.getInt("dim", Backdrop.DEFAULT_DIM);
+            boolean hardToRead = style.text != 0 && PanelColors.contrast(style.text,
+                PanelColors.background(style, photo, dim, Ui.BACKGROUND)) < 4.5;
+            if (hardToRead || (photo && dim < 60 && (!style.custom() || style.opacity < 70))) {
+                fill = Ui.CARD;
+                header.setTag(R.id.panel_ink, Boolean.FALSE);
+            }
         }
         header.setBackground(Ui.touch(activity, fill, 16));
         Ui.pad(header, 13, 13);
