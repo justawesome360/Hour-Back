@@ -482,7 +482,7 @@ public final class MainActivity extends Activity {
         Ui.add(focus, changeButton("Change unlock requirement", () -> Emergency.configure(this)), 6);
         SettingsExtras.add(this, index);
         index.endAdvanced();
-        SettingsExtras.about(this, index.group(R.drawable.hb_info, "Hour Back 2.9.1",
+        SettingsExtras.about(this, index.group(R.drawable.hb_info, "Hour Back 2.9.2",
             "What’s new and updates", "about version GitHub release changelog"));
         index.finish();
     }
@@ -683,7 +683,7 @@ public final class MainActivity extends Activity {
                 long span = Math.max(1, blocked ? limiter.blockMinutes : limiter.allowanceMinutes) * Limiter.MINUTE;
                 long left = blocked ? limiter.end() - time : limiter.remaining();
                 progress.remaining(left, span);
-                String more = LimitOptions.summary(limiter, time);
+                String more = LimitOptions.summary(limiter, time, apps);
                 if (!more.contentEquals(details.getText())) details.setText(more);
                 details.setVisibility(more.isEmpty() ? View.GONE : View.VISIBLE);
             };
@@ -806,7 +806,7 @@ public final class MainActivity extends Activity {
         LinearLayout more = advanced.body;
         EditText folder = field(more, "Folder (optional)", current == null ? "" : current.folder, false);
         CheckBox recents = check(more, "Count time in Recents", current != null && current.countRecents);
-        Ui.add(more, Ui.label(this, "Counts time in Recents when your launcher reports it. If you hit the limit there, Hour Back takes you Home once. You can reopen Recents.",
+        Ui.add(more, Ui.label(this, "Only counts when you open Recents directly from a selected app. Android can’t tell which preview you’re watching. At the limit, Hour Back takes you Home once.",
             13, Ui.MUTED, false), 0);
         CheckBox allow = Rewards.enabled(this) ? check(more, "Allow earned time during strict blocks", current != null && current.allowRewards) : null;
         LimitOptions options = new LimitOptions(advanced, current);

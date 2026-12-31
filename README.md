@@ -51,7 +51,7 @@ To download the latest version, do NOT download the source code. Unless you wann
 
 # Other:
 
-### Getting started with 2.9.1
+### Getting started with 2.9.2
 
 Open the signed APK linked at the top of the [latest release](https://github.com/justawesome360/Hour-Back/releases/latest). Tap **Update** on an existing installation. Your old limiters, alarms and reminders carry over. No account or Internet permission is required. The update button opens GitHub in your browser.
 
@@ -75,7 +75,9 @@ Open **Limiters → Edit → How to count time**. Say you have a one-minute limi
 | **Reset after time away** | 30 seconds if you return before the delay, a full minute if you stay away long enough. Pick 1–10,080 minutes. The starting value is 2. |
 | **Refill while away** | One second back for each second away. Take a 10-second break and you have 40 seconds left. The timer stops refilling at one minute. |
 
-All selected apps share a session. Switching directly between them keeps the timer going. Home, an unrelated app or locking your screen starts time away. Recents stays in the session if you enable **Count time in Recents**. A keyboard or unrecognized system window alone does not reset the session. An active block still runs to its end. Daily budgets, opening limits and penalties stay separate.
+All selected apps share a session. Switching directly between them keeps the timer going. Home, an unrelated app or locking your screen starts time away. A keyboard or unrecognized system window alone does not reset the session. An active block still runs to its end. Daily budgets, opening limits and penalties stay separate.
+
+**Count time in Recents** only extends the session when you open Recents directly from a selected app. This applies automatically if you already checked the box. Entering from Home, an unrelated app or an unconfirmed screen costs no time. Android can't tell Hour Back which preview you’re watching, so swiping between previews keeps the same timer until you leave Recents. Launchers that report Home first can cause a visit to be skipped.
 
 ### Secure Folder and Private Space
 
@@ -191,7 +193,9 @@ If you leave for another app, **Restart the countdown** gives you the full delay
 
 Enable **Hour Back app limiter** under Android Accessibility. On some phones, try enabling it first, then open Hour Back’s Android app info and choose **Allow restricted settings**. The main limiter observes foreground app identifiers and launcher announcements. It does not request screen contents.
 
-**Why did a limit start?** Each limiter shares one timer across the apps you selected. Hour Back stops charging time when the phone locks, the screen turns off, or Android reports a window it can't identify. It waits for Android to confirm the current app before counting again. A phone that skips this confirmation may count less time until you switch apps. **Count time in Recents** adds time spent in Overview only for the limiters where you enabled it. A schedule or a running focus profile can still start a block independently of app usage.
+**Why did a limit start?** Each limiter shares one timer across the apps you selected. Check the active limiter card or popup for the reason. When available, it shows which app used the last second or whether time ran out in Recents. This detail stays in memory and may disappear if Android restarts Hour Back. Schedules, focus sessions and opening limits can also start a block.
+
+After sleep, a long gap in updates or an unidentified window, Hour Back waits for a fresh app report. It briefly waits out unlock animations so a glimpse of the previous app doesn’t use up your time. If your phone skips the next report, counting may resume only when you switch apps.
 
 - Choose a group of apps and a shared allowance and break. In **Advanced features**, add a daily budget, reset time, rollover cap, opening limit, weekday schedule, increasing block duration or continuous time away. The base allowance still applies. Returning too soon can restart a continuous break.
 - Choose warning times, ask for an intention and session length before opening, or delay changes that relax a limit. Place limiters in folders, hold and drag a title to reorder, or use **More → Preview blocker**. Duplicates start disabled with a fresh budget and opening count.
@@ -219,7 +223,7 @@ Automatic local backups keep up to three changed settings snapshots. Export a ZI
 
 ### Building from source
 
-Use a JDK, Android SDK Platform 35, Build Tools 35.0.0 and zip. Set `ANDROID_HOME`, `APK_KEYSTORE` and `APK_KEY_ALIAS` and run `./build.sh`. The signed APK goes to `build/hour-back-2.9.1.apk`. Keep the signing key private and use the same one for future releases. Minimum Android version is 6.0 (API 23). Quick Settings tiles require Android 7 or later.
+Use a JDK, Android SDK Platform 35, Build Tools 35.0.0 and zip. Set `ANDROID_HOME`, `APK_KEYSTORE` and `APK_KEY_ALIAS` and run `./build.sh`. The signed APK goes to `build/hour-back-2.9.2.apk`. Keep the signing key private and use the same one for future releases. Minimum Android version is 6.0 (API 23). Quick Settings tiles require Android 7 or later.
 
 Run the core checks in Bash with a JDK and Android SDK.
 

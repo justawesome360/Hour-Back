@@ -26,7 +26,7 @@ public final class ForegroundUsageTest {
 
     private static void sample(ForegroundUsage usage, Limiter rule, long now) {
         long elapsed = usage.take(now, now);
-        rule.count(usage.current(), elapsed, DAY + now);
+        rule.count(usage.screenFor(rule), elapsed, DAY + now);
     }
 
     public static void main(String[] args) {
@@ -68,20 +68,95 @@ public final class ForegroundUsageTest {
         enter(usage, rule, VIDEO, 1000);
         sample(usage, rule, 91000);
         assert rule.remaining() == 100 && !rule.blocked(DAY + 91000);
-        sample(usage, rule, 91050);
-        assert rule.remaining() == 50;
+        assert usage.current() == null;
+        for (int t = 92000; t <= 1_891_000; t += 1000) sample(usage, rule, t);
+        assert rule.remaining() == 100 && !rule.blocked(DAY + 1_891_000);
+        enter(usage, rule, VIDEO, 1_891_000);
+        sample(usage, rule, 1_891_050);
+        assert rule.remaining() == 50 && rule.launches == 1;
+
+        // Android uptime advances only 10 ms during a simulated 30-minute sleep.
+        // The wall clock is not used for foreground time.
+        usage = new ForegroundUsage();
+        rule = nearLimit(true);
+        assert !usage.lostContinuity(1000, 2000);
+        enter(usage, rule, VIDEO, 1000);
+        assert usage.lostContinuity(1010, 1_802_010);
+        usage.wake(1010);
+        assert usage.outdated(1009) && !usage.outdated(1010);
+        assert usage.settling(1100) && !usage.settling(3000);
+        assert !usage.lostContinuity(2010, 1_803_010);
+        sample(usage, rule, 2010);
+        enter(usage, rule, Limiter.RECENTS, 2020);
+        sample(usage, rule, 3020);
+        assert rule.remaining() == 100 && usage.recentsFrom() == null;
+
+        // Only the source of this particular Overview visit is eligible.
+        // A duplicate window / navigation broadcast must not erase that source.
         for (boolean optIn : new boolean[]{false, true}) {
             rule = nearLimit(optIn);
             usage = new ForegroundUsage();
+            enter(usage, rule, VIDEO, 900);
             enter(usage, rule, Limiter.RECENTS, 1000);
-            sample(usage, rule, 1050);
-            usage.suspend(1051);
+            enter(usage, rule, Limiter.RECENTS, 1001);
+            assert VIDEO.equals(usage.recentsFrom());
+            sample(usage, rule, 1051);
+            usage.suspend(1052);
             sample(usage, rule, 2051);
             assert rule.remaining() == (optIn ? 50 : 100);
             enter(usage, rule, Limiter.RECENTS, 3000);
             sample(usage, rule, 3050);
-            assert rule.blocked(DAY + 3050) == optIn;
+            assert !rule.blocked(DAY + 3050) && usage.recentsFrom() == null;
         }
+
+        for (String source : new String[]{OTHER, ":home", ":settings", ":private"}) {
+            rule = nearLimit(true);
+            usage = new ForegroundUsage();
+            enter(usage, rule, VIDEO, 800);
+            enter(usage, rule, source, 900);
+            enter(usage, rule, Limiter.RECENTS, 1000);
+            enter(usage, rule, Limiter.RECENTS, 1001);
+            rule.setCountdown(10, 0);
+            assert rule.countdownSeconds(usage.screenFor(rule), DAY + 1001) == -1;
+            for (int t = 2000; t <= 61_000; t += 1000) sample(usage, rule, t);
+            assert rule.remaining() == 100 && rule.dailyUsed == 59_900;
+            assert !rule.blocked(DAY + 61_000);
+        }
+        rule = nearLimit(true);
+        rule.packages.add("example.forum");
+        usage = new ForegroundUsage();
+        enter(usage, rule, "example.forum", 1000);
+        enter(usage, rule, Limiter.RECENTS, 1100);
+        Limiter separate = nearLimit(true);
+        assert !Limiter.RECENTS.equals(usage.screenFor(separate));
+        rule.setCountdown(10, 0);
+        assert rule.countdownSeconds(usage.screenFor(rule), DAY + 1100) == 0;
+        sample(usage, rule, 1200);
+        assert rule.blocked(DAY + 1200) && rule.dailyUsed == 60_000;
+        assert Limiter.RECENTS.equals(rule.blockSource(DAY + 1200));
+
+        // The same Recents screen can keep one session alive while another
+        // limiter keeps recovering time. Reopening from Home ends the visit.
+        usage = new ForegroundUsage();
+        rule = nearLimit(true);
+        rule.sessionMode = Limiter.RESET_ON_EXIT;
+        separate = nearLimit(true);
+        separate.packages.clear();
+        separate.packages.add(OTHER);
+        separate.sessionMode = Limiter.REFILL;
+        assert separate.observeScreen(VIDEO, DAY);
+        enter(usage, rule, VIDEO, 1000);
+        enter(usage, rule, Limiter.RECENTS, 1100);
+        assert !rule.observeScreen(usage.screenFor(rule), DAY + 1100);
+        separate.observeScreen(usage.screenFor(separate), DAY + 1100);
+        assert separate.awaySince == DAY + 1100 && separate.remaining() == 1200;
+        separate.refresh(DAY + 1600);
+        assert separate.remaining() == 1700 && separate.dailyUsed == 59_900;
+        assert rule.remaining() == 100;
+        enter(usage, rule, ":home", 1120);
+        enter(usage, rule, Limiter.RECENTS, 1150);
+        assert rule.observeScreen(usage.screenFor(rule), DAY + 1150);
+        assert rule.remaining() == 60_000 && rule.dailyUsed == 59_900;
         System.out.println("Foreground changes, stale events, gaps, launch limits and Recents passed");
     }
 }

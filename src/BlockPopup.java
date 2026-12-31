@@ -1,6 +1,7 @@
 package com.justawesome360.comingsoon;
 
 import android.app.Dialog;
+import android.app.KeyguardManager;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
@@ -50,6 +51,7 @@ final class BlockPopup {
     private volatile Dialog dialog;
     private Limiter limiter;
     private TextView time;
+    private TextView reason;
     private Button endAlert;
     private TextView endSummary;
     private TextView timer;
@@ -101,6 +103,7 @@ final class BlockPopup {
         themed = null;
         limiter = null;
         time = null;
+        reason = null;
         endAlert = null;
         endSummary = null;
         edit = pause = disable = null;
@@ -116,6 +119,10 @@ final class BlockPopup {
         }
         if (dialog == null) return;
         time.setText("Time limit active · " + Ui.duration(limiter.end() - now) + " left");
+        if (reason != null && limiter.blockSource(now) == null) {
+            String why = limiter.blockReason(now, null);
+            if (!why.contentEquals(reason.getText())) reason.setText(why);
+        }
         updateEndAlert();
         boolean editable = !store.locked(limiter);
         edit.setEnabled(editable);
@@ -213,6 +220,13 @@ final class BlockPopup {
         Ui.leading(time, R.drawable.hb_limits, Ui.MINT);
         Ui.add(card, time, 0);
         Ui.add(card, Ui.label(themed, rule.title, 22, Ui.TEXT, true), 4);
+        if (!preview && !host.getSystemService(KeyguardManager.class).isKeyguardLocked()) {
+            long now = System.currentTimeMillis();
+            String source = rule.blockSource(now);
+            String label = source == null || Limiter.RECENTS.equals(source) ? null : Stats.name(host, source);
+            reason = Ui.note(themed, rule.blockReason(now, label));
+            Ui.add(card, reason, 4);
+        }
         // Keep this next to the timer, above custom images and the app grid.
         // A one-block sound choice never changes a locked limiter's rules.
         if (!settings) {

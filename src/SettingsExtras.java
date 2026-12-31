@@ -51,7 +51,9 @@ final class SettingsExtras {
     static void about(MainActivity activity, LinearLayout parent) {
         LinearLayout about = parent;
         Ui.add(about, Ui.button(activity, "What’s new", () -> {
-            String notes = "2.9.1\nFixed an oversized progress bar that could hide Edit, Pause and More " +
+            String notes = "2.9.2\nRecents only counts when you enter it directly from a selected app. " +
+                "Hour Back drops stale app reports after sleep or a long delay. Active blocks now show why they started.\n\n" +
+                "2.9.1\nFixed an oversized progress bar that could hide Edit, Pause and More " +
                 "when you had just one limiter.\n\n" +
                 "2.9.0\nEdit a limiter and choose How to count time. Add up visits, start fresh on exit, " +
                 "reset after a break or earn back a second for every second away.\n\n" +

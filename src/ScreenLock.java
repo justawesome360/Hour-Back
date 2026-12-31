@@ -20,7 +20,7 @@ final class ScreenLock {
 
     // Observe every rule, including when other apps are open or a pass is active.
     // An extended break, a pause or an edit is still part of the same block.
-    Limiter observe(Map<String, Limiter> rules, long now, String foreground, boolean home, boolean countedRecents) {
+    Limiter observe(Map<String, Limiter> rules, long now, String foreground, boolean home, String recentsFrom) {
         sessions.keySet().retainAll(rules.keySet());
         Limiter first = null;
         for (Limiter rule : rules.values()) {
@@ -32,7 +32,8 @@ final class ScreenLock {
             if (previous == null || previous.rule != rule) sessions.put(rule.id, new Session(rule));
             if (previous != null || foreground == null || first != null || !rule.autoLock || !rule.blocked(now)) continue;
             boolean applies = home ? rule.blockHome : Limiter.RECENTS.equals(foreground)
-                ? countedRecents && rule.countRecents : rule.packages.contains(foreground);
+                ? recentsFrom != null && rule.countRecents && rule.packages.contains(recentsFrom)
+                : rule.packages.contains(foreground);
             if (applies) first = rule;
         }
         return first;

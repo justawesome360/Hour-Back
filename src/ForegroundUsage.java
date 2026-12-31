@@ -3,18 +3,51 @@ package com.justawesome360.comingsoon;
 /**
  * Only a confirmed window can earn usage time. Keep the last visit separately
  * so returning from a system panel or unlocking doesn't spend a second launch.
- * All timestamps are in Android uptime, the clock used by AccessibilityEvent.
+ * Android events use uptime, which pauses during deep sleep. Compare it with
+ * elapsed realtime separately so a missed screen-off cannot hide a long nap.
  */
 final class ForegroundUsage {
     // The service normally samples once a second. After a long stall we
     // cannot know which screen was in front during the missing samples.
     private static final long MAX_GAP = 3_000;
+    private static final long WAKE_WINDOW = 1_500;
+    private static final String OTHER_RECENTS = ":other-recents";
     private String current;
     private String lastVisit;
+    private String recentsFrom;
     private long lastWindowAt;
     private long sampledAt;
+    private long lastUptime = -1, lastElapsed;
+    private long wakeUntil;
 
     String current() { return current; }
+
+    // Overview does not report which preview is on screen. Only a direct
+    // transition from a selected app can extend that limiter's session.
+    String recentsFrom() { return recentsFrom; }
+
+    String screenFor(Limiter rule) {
+        if (Limiter.RECENTS.equals(current) && (!rule.countRecents || recentsFrom == null
+                || !rule.packages.contains(recentsFrom))) return OTHER_RECENTS;
+        return current;
+    }
+
+    boolean lostContinuity(long uptime, long elapsed) {
+        long awake = uptime - lastUptime;
+        long real = elapsed - lastElapsed;
+        boolean lost = lastUptime >= 0 && (real > MAX_GAP || awake > MAX_GAP
+            || real - awake > 250 || awake < 0 || real < 0);
+        lastUptime = uptime;
+        lastElapsed = elapsed;
+        return lost;
+    }
+
+    void wake(long now) {
+        suspend(now);
+        wakeUntil = now + WAKE_WINDOW;
+    }
+
+    boolean settling(long at) { return at < wakeUntil; }
 
     boolean outdated(long eventAt) {
         return eventAt < lastWindowAt;
@@ -27,6 +60,11 @@ final class ForegroundUsage {
     // Call only for an ordered, verified app, launcher or system transition.
     boolean enter(String next, long eventAt, long now) {
         boolean opening = !next.equals(lastVisit);
+        if (!Limiter.RECENTS.equals(next)) {
+            recentsFrom = null;
+        } else if (!Limiter.RECENTS.equals(current)) {
+            recentsFrom = current != null && !current.startsWith(":") ? current : null;
+        }
         current = lastVisit = next;
         lastWindowAt = eventAt;
         sampledAt = now;
@@ -35,6 +73,7 @@ final class ForegroundUsage {
 
     void suspend(long at) {
         current = null;
+        recentsFrom = null;
         lastWindowAt = Math.max(lastWindowAt, at);
         sampledAt = at;
     }
@@ -44,7 +83,13 @@ final class ForegroundUsage {
     long take(long now, long through) {
         long previous = sampledAt;
         sampledAt = now;
-        if (current == null || now - previous > MAX_GAP) return 0;
+        if (current == null) return 0;
+        if (now - previous > MAX_GAP || now < previous) {
+            // Skipping one sample is insufficient. The following tick would
+            // otherwise resume charging a window Android never reconfirmed.
+            if (!current.startsWith(":") || Limiter.RECENTS.equals(current)) suspend(now);
+            return 0;
+        }
         return Math.max(0, Math.min(now, through) - previous);
     }
 }

@@ -16,6 +16,7 @@ import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.Locale;
+import java.util.Map;
 import java.util.TreeSet;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -275,7 +276,15 @@ final class LimitOptions {
     }
 
     static String summary(Limiter rule, long now) {
+        return summary(rule, now, null);
+    }
+
+    static String summary(Limiter rule, long now, Map<String, String> apps) {
         ArrayList<String> details = new ArrayList<>();
+        if (rule.blocked(now)) {
+            String source = rule.blockSource(now);
+            details.add(rule.blockReason(now, source == null || apps == null ? null : apps.get(source)));
+        }
         if (rule.sessionMode == Limiter.RESET_ON_EXIT) {
             details.add("Resets on exit");
         } else if (rule.sessionMode == Limiter.RESET_AFTER) {

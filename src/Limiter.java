@@ -92,6 +92,8 @@ final class Limiter {
     private long launchUntil;
     private String warning;
     private long intendedMillis;
+    // For the current usage block only. Never exported, backed up or logged.
+    private transient String exhaustedBy;
 
     boolean hasEndAlert() { return endMode != END_OFF || endPreset != END_OFF; }
 
@@ -116,6 +118,28 @@ final class Limiter {
 
     boolean blocked(long now) {
         return enabled && !paused(now) && end() > now;
+    }
+
+    String blockSource(long now) {
+        return blockUntil > now && blocked(now) ? exhaustedBy : null;
+    }
+
+    String blockReason(long now, String appLabel) {
+        if (!blocked(now)) return "";
+        if (blockUntil > now) {
+            if (RECENTS.equals(exhaustedBy)) return "Time ran out in Recents";
+            if (exhaustedBy != null && appLabel != null && !appLabel.isEmpty() && !appLabel.equals(exhaustedBy)) {
+                return "Time ran out in " + appLabel;
+            }
+            return "Time limit reached";
+        }
+        // Overlapping restrictions can outlast the original usage timer.
+        long until = end();
+        if (until == dailyUntil) return "Daily budget reached";
+        if (until == launchUntil) return "App opening limit reached";
+        if (until == focusUntil) return "Focus session active";
+        if (until == scheduledUntil) return "Scheduled block";
+        return "Required break";
     }
 
     boolean locked(long now) {
@@ -269,6 +293,7 @@ final class Limiter {
     // Refresh before checking blocks, even while no selected app is open.
     boolean refresh(long now) {
         boolean changed = refreshAway(now);
+        if (blockUntil <= now) exhaustedBy = null;
         if (weekdays != 0 && scheduleMinute != now / MINUTE) {
             scheduleMinute = now / MINUTE;
             scheduledUntil = scheduleEnd(now);
@@ -350,6 +375,8 @@ final class Limiter {
         boolean intentExpired = intendedMillis > 0 && spent >= intendedMillis;
         intendedMillis = Math.max(0, intendedMillis - spent);
         if (usedMillis >= allowanceMinutes * MINUTE || intentExpired) {
+            // A shorter allowance after an edit can leave zero time to charge.
+            exhaustedBy = spent > 0 ? foreground : null;
             usedMillis = 0;
             long duration = blockMinutes + (long) strikes * penaltyMinutes;
             blockUntil = now + duration * MINUTE;
@@ -404,6 +431,7 @@ final class Limiter {
         usedMillis = 0;
         awaySince = 0;
         blockUntil = 0;
+        exhaustedBy = null;
         pauseUntil = 0;
         breakUntil = 0;
         intendedMillis = 0;
@@ -422,6 +450,7 @@ final class Limiter {
         usedMillis = previous.usedMillis;
         awaySince = sessionMode == previous.sessionMode ? previous.awaySince : 0;
         blockUntil = previous.blockUntil;
+        exhaustedBy = previous.exhaustedBy;
         focusUntil = previous.focusUntil;
         pauseUntil = previous.pauseUntil;
         dailyUsed = previous.dailyUsed;

@@ -24,7 +24,8 @@ final class Countdown {
         this.service = service;
     }
 
-    void update(Store store, String foreground, long now) {
+    void update(Store store, ForegroundUsage usage, long now) {
+        String foreground = usage.current();
         boolean recents = Limiter.RECENTS.equals(foreground);
         if (foreground == null || (foreground.startsWith(":") && !recents) || store.unlocked(now)
                 || IntentPrompt.visible()) {
@@ -36,7 +37,7 @@ final class Countdown {
         Limiter next = null;
         int seconds = -1;
         for (Limiter rule : store.limiters.values()) {
-            if (recents ? !rule.countRecents : !rule.packages.contains(foreground)) continue;
+            if (recents ? !Limiter.RECENTS.equals(usage.screenFor(rule)) : !rule.packages.contains(foreground)) continue;
             if (store.bypass(rule, foreground, now)) continue;
             if (!recents && rule.blocked(now)) {
                 close();
