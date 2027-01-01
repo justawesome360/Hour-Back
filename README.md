@@ -51,7 +51,7 @@ To download the latest version, do NOT download the source code. Unless you wann
 
 # Other:
 
-### Getting started with 2.10.3
+### Getting started with 2.10.4
 
 Open the signed APK linked at the top of the [latest release](https://github.com/justawesome360/Hour-Back/releases/latest). Tap **Update** on an existing installation. Your old limiters, alarms and reminders carry over. No account or Internet permission is required. The update button opens GitHub in your browser.
 
@@ -123,6 +123,14 @@ Under **Completion message**, pick sound only, a notification, a popup or both. 
 **Show on lock screen** can reveal the limiter name before you unlock your phone. **Turn on the screen** can wake the display. Allow notifications, display over other apps for popups, and full-screen alerts for the lock screen. Android may show a notification instead if it restricts full-screen alerts or background playback. For precise timing during sleep, allow **Alarms & reminders**. Volume, Do Not Disturb and battery settings can affect delivery.
 
 The alert follows the actual block end, including extensions. Disabling or deleting a limiter cancels its pending alert. Backups keep the alert settings. Choose local sounds again after importing.
+
+### Test a reminder on the lock screen
+
+Turn on **Show on lock screen** and **Wake screen** when editing a reminder or alarm. To apply these choices to every alert, use **Settings → Reminders and alarms**. The upcoming alert will say **Lock screen + wake**. Anyone who can see your lock screen can see the alert and use its controls. The phone stays locked.
+
+Tap **More → Test on lock screen**, then lock your phone. A separate test copy fires in 20 seconds and leaves your schedule alone. **Popup over other apps** controls what happens while the phone is unlocked.
+
+If you only see a notification, check the notice above **Upcoming** or open **Settings → Permission diagnostics**. Check notifications, high-priority alerts, exact alarms and full-screen alerts. Android can still limit interruptions, for example during Do Not Disturb. Tap the notification to open the controls.
 
 ### Snooze until it works for you
 
@@ -252,7 +260,7 @@ Automatic local backups keep up to three changed settings snapshots. Export a ZI
 
 ### Building from source
 
-Use a JDK, Android SDK Platform 35, Build Tools 35.0.0 and zip. Set `ANDROID_HOME`, `APK_KEYSTORE` and `APK_KEY_ALIAS` and run `./build.sh`. The signed APK goes to `build/hour-back-2.10.3.apk`. Keep the signing key private and use the same one for future releases. Minimum Android version is 6.0 (API 23). Quick Settings tiles require Android 7 or later.
+Use a JDK, Android SDK Platform 35, Build Tools 35.0.0 and zip. Set `ANDROID_HOME`, `APK_KEYSTORE` and `APK_KEY_ALIAS` and run `./build.sh`. The signed APK goes to `build/hour-back-2.10.4.apk`. Keep the signing key private and use the same one for future releases. Minimum Android version is 6.0 (API 23). Quick Settings tiles require Android 7 or later.
 
 Run the core checks in Bash with a JDK and Android SDK.
 

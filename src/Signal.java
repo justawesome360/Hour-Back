@@ -21,8 +21,7 @@ final class Signal {
     boolean popup;
     boolean showOnLockScreen;
     boolean wakeScreen;
-    // Only a newly delivered alert can open a full-screen activity.
-    boolean offerLockScreen;
+    transient LockScreenAlert lockAlert;
     boolean looping;
     int snoozeMinutes = 5;
     int confirmSeconds = 3;
@@ -96,10 +95,24 @@ final class Signal {
     }
 
     void fire() {
+        lockAlert = null;
         mediaPlayed = false;
         state = FIRED;
         quiet = false;
         early = false;
+    }
+
+    Signal testCopy(int testId, long due) {
+        Signal testSignal = copy();
+        testSignal.resetOccurrence();
+        testSignal.id = testId;
+        testSignal.title = "Test · " + title;
+        testSignal.dueAt = testSignal.anchor = due;
+        testSignal.app = "";
+        testSignal.dependency = testSignal.repeat = testSignal.retryMinutes = 0;
+        testSignal.test = true;
+        testSignal.followup = testSignal.escalating = false;
+        return testSignal;
     }
 
     void snooze(int minutes, long now) {
@@ -109,7 +122,7 @@ final class Signal {
 
     void snoozeUntil(long target) {
         state = WAITING;
-        offerLockScreen = false;
+        lockAlert = null;
         dueAt = target;
         scanned = false;
         ++snoozes;
@@ -122,7 +135,8 @@ final class Signal {
         mediaPlayed = false;
         state = WAITING;
         confirmAt = retryAt = usageMillis = 0;
-        offerLockScreen = quiet = early = scanned = false;
+        lockAlert = null;
+        quiet = early = scanned = false;
         snoozes = stage = 0;
         checked.clear();
     }

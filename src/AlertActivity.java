@@ -92,6 +92,7 @@ public final class AlertActivity extends Activity {
     protected void onResume() {
         super.onResume();
         visible = true;
+        if (active() && signal.lockAlert != null) signal.lockAlert.opened = true;
         AlertService.refreshIfRunning();
         if (controls != null) controls.resumeMedia();
         refresh();

@@ -566,7 +566,7 @@ public final class MainActivity extends Activity {
             14, Ui.MUTED, false), 6);
         CheckBox showAll = check(alerts, "Show all on lock screen", store.showAllOnLockScreen);
         CheckBox wakeAll = check(alerts, "Wake screen for all", store.wakeForAll);
-        Ui.add(alerts, Ui.label(this, "When Wake screen is off, tap the lock-screen notification after waking your phone.",
+        Ui.add(alerts, Ui.label(this, "Enable both to open alerts full screen when the display is off. Anyone can see and use the lock-screen controls.",
             14, Ui.MUTED, false), 4);
         showAll.setEnabled(!store.allLocked());
         wakeAll.setEnabled(!store.allLocked());
@@ -1063,6 +1063,20 @@ public final class MainActivity extends Activity {
             permission("Alarms & reminders access", "Allow exact times and snoozes.",
                 "Allow scheduling", this::requestExact);
         }
+        for (Signal signal : order) {
+            if (signal.alarm != alarms || !Alerts.lockScreenEnabled(store, signal)) continue;
+            if (!Alerts.notificationsAllowed(this)) {
+                permission("Lock-screen alerts are off", "Android needs notification access to show full-screen alerts.",
+                    "Enable notifications", this::requestNotifications);
+            } else if (!Alerts.channelCanPopUp(this)) {
+                permission("Lock-screen alerts are limited", "Set Reminder and alarm alerts to High and allow popups.",
+                    "Open alert channel settings", () -> Alerts.openAlertChannel(this));
+            } else if (!Alerts.fullScreenAllowed(this)) {
+                permission("Full-screen alerts are off", "Allow Hour Back to open over the lock screen when an alert is due.",
+                    "Allow full-screen alerts", () -> Alerts.requestFullScreen(this));
+            }
+            break;
+        }
         java.util.Collections.sort(order, (a, b) -> Long.compare(a.dueAt, b.dueAt));
         boolean first = true;
         for (Signal signal : order) {
@@ -1095,6 +1109,9 @@ public final class MainActivity extends Activity {
             Ui.add(card, Ui.label(this, signal.escalating ? "Notification → popup → alarm" : presentation + (signal.looping ? " · Alarm sound" : " · Chime"),
                 14, Ui.MUTED, false), 4);
             ArrayList<String> extras = new ArrayList<>();
+            boolean wake = Alerts.wakeEnabled(store, signal);
+            if (Alerts.lockScreenEnabled(store, signal)) extras.add(wake ? "Lock screen + wake" : "Lock screen only");
+            else if (wake) extras.add("Wake only");
             if (!signal.sound.isEmpty()) extras.add("Custom sound");
             if (!signal.media.isEmpty()) extras.add(signal.mediaType.startsWith("video/") ? "Video"
                 : "image/gif".equals(signal.mediaType) ? "GIF" : "Picture");
@@ -1114,6 +1131,9 @@ public final class MainActivity extends Activity {
         ArrayList<String> options = new ArrayList<>();
         options.add("Duplicate");
         options.add("Test now");
+        if (!signal.test && Alerts.lockScreenEnabled(store, signal) && Alerts.wakeEnabled(store, signal)) {
+            options.add("Test on lock screen");
+        }
         if (!signal.alarm) options.add("Complete early");
         if (signal.repeat != 0) options.add("Skip next occurrence");
         options.add("Move to Trash");
@@ -1131,8 +1151,17 @@ public final class MainActivity extends Activity {
                         Alerts.schedule(this, copy);
                         break;
                     case "Test now":
-                        openedSignalId = Alerts.test(this, signal);
+                        openedSignalId = Alerts.test(this, signal, false);
                         scroll.scrollTo(0, 0);
+                        break;
+                    case "Test on lock screen":
+                        if (!Alerts.exactAllowed(this)) requestExact();
+                        else if (!Alerts.notificationsAllowed(this)) requestNotifications();
+                        else if (!Alerts.channelCanPopUp(this)) Alerts.openAlertChannel(this);
+                        else if (!Alerts.fullScreenAllowed(this)) Alerts.requestFullScreen(this);
+                        else if (Alerts.test(this, signal, true) > 0) {
+                            toast("Lock your phone now. The test will go off in 20 seconds.");
+                        } else toast("Could not schedule the test. Check Alarms & reminders access.");
                         break;
                     case "Complete early":
                         openedSignalId = signal.id;
@@ -1234,6 +1263,8 @@ public final class MainActivity extends Activity {
         CheckBox wake = check(form, "Wake screen", store.wakeForAll || (current != null && current.wakeScreen));
         lockScreen.setEnabled(!store.showAllOnLockScreen);
         wake.setEnabled(!store.wakeForAll);
+        Ui.add(form, Ui.label(this, "For a full-screen alert while the display is off, enable both Show on lock screen and Wake screen.",
+            13, Ui.MUTED, false), 4);
         if (store.showAllOnLockScreen || store.wakeForAll) {
             Ui.add(form, Ui.label(this, "Global alert options are controlled in Settings.", 13, Ui.MUTED, false), 4);
         }

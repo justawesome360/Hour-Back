@@ -14,7 +14,10 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
 import android.widget.Toast;
@@ -96,20 +99,45 @@ final class Alerts {
         return store.wakeForAll || signal.wakeScreen;
     }
 
-    static void onDue(Context context, Signal signal) {
+    private static void onDue(Context context, Signal signal) {
         Store store = Store.get(context);
         PowerManager power = context.getSystemService(PowerManager.class);
-        boolean asleep = !power.isInteractive();
-        // Android can wake the display before launching any full-screen intent.
-        boolean present = asleep ? wakeEnabled(store, signal)
-            : context.getSystemService(KeyguardManager.class).isKeyguardLocked();
-        signal.offerLockScreen = present && lockScreenEnabled(store, signal)
-            && notificationsAllowed(context) && fullScreenAllowed(context) && channelCanPopUp(context);
-        // Wake-only alerts leave Android's keyguard in place. Full-screen alerts
-        // use their own window flag when Android can launch the activity.
-        if (asleep && wakeEnabled(store, signal) && !signal.offerLockScreen) {
-            wakeDisplay(power);
+        boolean interactive = power.isInteractive();
+        boolean wake = wakeEnabled(store, signal);
+        boolean locked = context.getSystemService(KeyguardManager.class).isKeyguardLocked();
+        if (LockScreenAlert.eligible(lockScreenEnabled(store, signal), wake, interactive, locked)
+                && notificationsAllowed(context) && fullScreenAllowed(context) && channelCanPopUp(context)) {
+            // Post from the exact alarm receiver. Playback can start late, fail,
+            // or finish before Android has processed a short chime's notification.
+            channels(context);
+            if (post(context, signal, true)) {
+                signal.lockAlert = new LockScreenAlert(signal);
+                if (!interactive && wake) checkWake(store, signal, power);
+                return;
+            }
         }
+        if (!interactive && wake) wakeDisplay(power);
+    }
+
+    private static void checkWake(Store store, Signal signal, PowerManager power) {
+        // Posting successfully doesn't guarantee Android opened the activity.
+        // Give it first chance to wake the phone, then honor Wake screen once.
+        LockScreenAlert delivery = signal.lockAlert;
+        long deadline = SystemClock.elapsedRealtime() + 4000;
+        PowerManager.WakeLock cpu = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "HourBack:AlertDelivery");
+        cpu.setReferenceCounted(false);
+        try {
+            cpu.acquire(4000);
+        } catch (SecurityException denied) {
+            Log.w("HourBack", "Could not keep CPU awake for alert delivery", denied);
+        }
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            if (cpu.isHeld()) cpu.release();
+            if (SystemClock.elapsedRealtime() <= deadline && store.signals.get(signal.id) == signal
+                    && delivery.needsWake(signal, wakeEnabled(store, signal), power.isInteractive())) {
+                wakeDisplay(power);
+            }
+        }, 1500);
     }
 
     @SuppressWarnings("deprecation")
@@ -241,19 +269,14 @@ final class Alerts {
         else AlertService.start(context, signal.ringing() ? 0 : signal.id);
     }
 
-    static int test(Context context, Signal source) {
+    static int test(Context context, Signal source, boolean delayed) {
         Store store = Store.get(context);
-        Signal test = source.copy();
-        test.resetOccurrence();
-        test.id = store.allocateSignalId();
-        test.title = "Test · " + source.title;
-        test.dueAt = System.currentTimeMillis();
-        test.app = "";
-        test.dependency = test.repeat = test.retryMinutes = 0;
-        test.test = true;
-        test.followup = test.escalating = false;
+        long due = System.currentTimeMillis() + (delayed ? 20_000L : 0L);
+        Signal test = source.testCopy(store.allocateSignalId(), due);
+        if (delayed && !schedule(context, test)) return 0;
         store.signals.put(test.id, test);
-        deliver(context, test);
+        if (delayed) store.saveSignals();
+        else deliver(context, test);
         return test.id;
     }
 
@@ -349,7 +372,7 @@ final class Alerts {
         boolean previousScan = signal.scanned;
         long previousRetry = signal.retryAt;
         long previousDue = signal.dueAt;
-        boolean previousOffer = signal.offerLockScreen;
+        LockScreenAlert previousDelivery = signal.lockAlert;
         int previousState = signal.state;
         boolean previousQuiet = signal.quiet;
         long previousConfirmation = signal.confirmAt;
@@ -365,7 +388,7 @@ final class Alerts {
             signal.snoozes--;
             signal.retryAt = previousRetry;
             signal.dueAt = previousDue;
-            signal.offerLockScreen = previousOffer;
+            signal.lockAlert = previousDelivery;
             signal.state = previousState;
             signal.quiet = previousQuiet;
             signal.confirmAt = previousConfirmation;
@@ -427,17 +450,19 @@ final class Alerts {
             }
             boolean overlay = signal.popupNow() && AlertService.showing(signal.id);
             if (!signal.notification && !signal.escalating && overlay) {
+                signal.lockAlert = null;
                 manager(context).cancel(NOTIFICATION_TAG, signal.id);
                 continue;
             }
-            boolean launch = signal.offerLockScreen && !signal.quiet && lockScreenEnabled(store, signal)
-                && (wakeEnabled(store, signal) || context.getSystemService(PowerManager.class).isInteractive());
-            signal.offerLockScreen = false;
-            post(context, signal, launch);
+            if (signal.lockAlert != null && signal.lockAlert.unchanged(signal, lockScreenEnabled(store, signal))) {
+                continue;
+            }
+            signal.lockAlert = null;
+            post(context, signal, false);
         }
     }
 
-    private static void post(Context context, Signal signal, boolean launch) {
+    private static boolean post(Context context, Signal signal, boolean launch) {
         String message = signal.state == Signal.CONFIRMING ? "Open Hour Back to confirm"
             : signal.timer != null ? "Timer finished" : signal.alarm ? "Alarm" : "Reminder";
         if (!signal.media.isEmpty()) message += " · Tap to view attachment";
@@ -448,7 +473,8 @@ final class Alerts {
             .setContentText(message).setContentIntent(open)
             .setCategory(signal.alarm ? Notification.CATEGORY_ALARM : Notification.CATEGORY_REMINDER)
             .setVisibility(lockScreen ? Notification.VISIBILITY_PUBLIC : Notification.VISIBILITY_PRIVATE)
-            .setOnlyAlertOnce(true).setPriority(Notification.PRIORITY_HIGH).setOngoing(signal.ringing());
+            .setOnlyAlertOnce(!launch).setPriority(launch ? Notification.PRIORITY_MAX : Notification.PRIORITY_HIGH)
+            .setOngoing(signal.ringing());
         if (signal.canSnooze() && signal.state == Signal.FIRED) {
             alert.addAction(new Notification.Action.Builder(null, "Snooze " + signal.snoozeMinutes + " min",
                 action(context, signal.id, SNOOZE)).build());
@@ -465,11 +491,13 @@ final class Alerts {
         }
         try {
             manager(context).notify(NOTIFICATION_TAG, signal.id, alert.build());
+            return true;
         } catch (SecurityException unavailable) {
             Log.w("HourBack", "Android denied the alert notification", unavailable);
             if (launch && notificationsAllowed(context)) {
                 post(context, signal, false);
             }
+            return false;
         }
     }
 
