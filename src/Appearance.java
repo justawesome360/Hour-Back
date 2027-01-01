@@ -75,7 +75,10 @@ final class Appearance {
         Spinner font = Forms.spinner(form, "Font", choices, selected >= choices.length ? 0 : selected);
         SeekBar typeSize = slider(form, "Text size", 80, 140, prefs.getInt("font_size", 100), "%");
         SeekBar width = slider(form, "Popup width", 60, 98, prefs.getInt("popup_width", 92), "%");
-        SeekBar edge = slider(form, "Space for edge gestures", 16, 64, prefs.getInt("edge_space", 28), " dp");
+        SeekBar edge = slider(form, "Space for edge gestures", 16, 64,
+            prefs.getInt("edge_space", OverlayWindows.DEFAULT_EDGE_DP), " dp");
+        Ui.add(form, Ui.label(activity, "Increase this if a blocker overlaps a gesture handle. It leaves room on all four edges, including above the navigation bar.",
+            13, Ui.MUTED, false), 4);
         SeekBar transparency = slider(form, "Popup transparency", 0, 45, prefs.getInt("transparency", 0), "%");
         SeekBar grid = slider(form, "Launcher columns", 1, 6, prefs.getInt("columns", 4), "");
         SeekBar icons = slider(form, "Launcher icons", 24, 72, prefs.getInt("icon_size", 46), " dp");

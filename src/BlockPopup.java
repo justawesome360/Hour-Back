@@ -44,6 +44,7 @@ final class BlockPopup {
     private boolean settingsWarning;
     private Context themed;
     private volatile Dialog dialog;
+    private OverlayWindows.BlockerFrame frame;
     private Limiter limiter;
     private TextView time;
     private TextView reason;
@@ -85,6 +86,7 @@ final class BlockPopup {
         timer = null;
         openExit = emergencyExit = null;
         coverLauncher = false;
+        frame = null;
         if (dialog != null) {
             dialog.dismiss();
             dialog = null;
@@ -148,9 +150,7 @@ final class BlockPopup {
     }
 
     void resize() {
-        if (dialog == null) return;
-        if (coverLauncher) OverlayWindows.fitLauncher(dialog, host);
-        else OverlayWindows.fit(dialog.getWindow(), host);
+        if (dialog != null && frame != null) frame.fit(dialog.getWindow());
     }
 
     private void display(Context context) {
@@ -270,8 +270,12 @@ final class BlockPopup {
                 updateTimer();
             });
         }
-        if (coverLauncher) OverlayWindows.setLauncherContent(next, content);
-        else next.setContentView(content);
+        if (preview) {
+            next.setContentView(content);
+            OverlayWindows.fit(window, context);
+        } else {
+            frame = new OverlayWindows.BlockerFrame(next, content, coverLauncher, timed);
+        }
         next.setCanceledOnTouchOutside(!coverLauncher);
         next.setOnCancelListener(ignored -> {
             if (next == dialog) {
@@ -290,8 +294,6 @@ final class BlockPopup {
                 }
             }
         });
-        if (coverLauncher) OverlayWindows.fitLauncher(next, context);
-        else OverlayWindows.fit(window, context);
         try {
             try {
                 next.show();

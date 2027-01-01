@@ -20,6 +20,8 @@ import android.widget.ScrollView;
 
 // Bound the window itself. Transparent padding inside an overlay can still take touches.
 final class OverlayWindows {
+    static final int DEFAULT_EDGE_DP = 32;
+
     private OverlayWindows() {}
 
     @SuppressWarnings("deprecation")
@@ -50,11 +52,7 @@ final class OverlayWindows {
     }
 
     static int width(Context c) {
-        return width(c, false);
-    }
-
-    private static int width(Context c, boolean launcherArea) {
-        int edge = Ui.dp(c, Ui.preferences(c).getInt("edge_space", 28));
+        int edge = Ui.dp(c, Ui.preferences(c).getInt("edge_space", DEFAULT_EDGE_DP));
         int screen = c.getResources().getDisplayMetrics().widthPixels;
         if (Build.VERSION.SDK_INT >= 30) {
             WindowMetrics metrics = c.getSystemService(WindowManager.class).getCurrentWindowMetrics();
@@ -64,39 +62,89 @@ final class OverlayWindows {
             edge = Math.max(edge, Math.max(safe.left, safe.right));
         }
         int usable = Math.max(1, screen - 2 * Math.min(screen / 4, edge));
-        if (launcherArea) return usable;
         int percent = Ui.preferences(c).getInt("popup_width", 92);
         int requested = Math.min(Ui.dp(c, 640), screen * percent / 100);
         return Math.max(1, Math.min(requested, usable));
     }
 
-    // Cover launcher icons outside the card without making an accessibility
-    // overlay touch-modal. A modal window can also eat the system buttons.
-    // The gesture margins and system bars stay outside this window.
-    static void setLauncherContent(Dialog dialog, View card) {
-        Window window = dialog.getWindow();
-        window.clearFlags(WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH);
-        if (Build.VERSION.SDK_INT >= 30) {
-            WindowManager.LayoutParams params = window.getAttributes();
-            params.setFitInsetsTypes(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()
-                | WindowInsets.Type.systemGestures());
-            params.setFitInsetsIgnoringVisibility(true);
-            window.setAttributes(params);
-        }
-        FrameLayout area = new FrameLayout(card.getContext()) {
-            @Override protected void onMeasure(int w, int h) {
-                card.getLayoutParams().width = width(getContext());
-                super.onMeasure(w, h);
-            }
-        };
-        area.setClickable(true);
-        area.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        area.addView(card, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
-        dialog.setContentView(area);
-    }
+    // Scope this to live blockers. The intention prompt needs keyboard input,
+    // and a preview belongs to the activity that opened it.
+    static final class BlockerFrame extends FrameLayout {
+        private final boolean coverLauncher;
+        private int maxHeight;
 
-    static void fitLauncher(Dialog dialog, Context context) {
-        dialog.getWindow().setLayout(width(context, true), WindowManager.LayoutParams.MATCH_PARENT);
+        BlockerFrame(Dialog dialog, View card, boolean coverLauncher, boolean timed) {
+            super(card.getContext());
+            this.coverLauncher = coverLauncher;
+            setClickable(coverLauncher);
+            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            addView(card, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+            dialog.setContentView(this);
+
+            Window window = dialog.getWindow();
+            window.setGravity(Gravity.CENTER);
+            window.setElevation(0);
+            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                | WindowManager.LayoutParams.FLAG_SPLIT_TOUCH);
+            if (coverLauncher) {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH);
+                // Leave key focus with Android. Ordinary menus still handle
+                // Back, and automatic re-lock must pause when focus is lost.
+                if (!timed) window.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
+            }
+            if (Build.VERSION.SDK_INT >= 30) {
+                WindowManager.LayoutParams params = window.getAttributes();
+                params.setFitInsetsTypes(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()
+                    | WindowInsets.Type.systemGestures());
+                params.setFitInsetsIgnoringVisibility(true);
+                window.setAttributes(params);
+            }
+            fit(window);
+        }
+
+        @SuppressWarnings("deprecation")
+        void fit(Window window) {
+            Context c = getContext();
+            WindowManager manager = c.getSystemService(WindowManager.class);
+            int w, h, barX, barY, gestureX = 0, gestureY = 0;
+            if (Build.VERSION.SDK_INT >= 30) {
+                WindowMetrics metrics = manager.getCurrentWindowMetrics();
+                w = metrics.getBounds().width();
+                h = metrics.getBounds().height();
+                WindowInsets insets = metrics.getWindowInsets();
+                Insets bars = insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars()
+                    | WindowInsets.Type.displayCutout());
+                Insets gestures = insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemGestures());
+                barX = Math.max(bars.left, bars.right);
+                barY = Math.max(bars.top, bars.bottom);
+                gestureX = Math.max(gestures.left, gestures.right);
+                gestureY = Math.max(gestures.top, gestures.bottom);
+            } else {
+                // Older devices can move the three buttons to a side in landscape.
+                DisplayMetrics real = new DisplayMetrics(), app = new DisplayMetrics();
+                manager.getDefaultDisplay().getRealMetrics(real);
+                manager.getDefaultDisplay().getMetrics(app);
+                w = real.widthPixels;
+                h = real.heightPixels;
+                barX = Math.max(0, w - app.widthPixels);
+                barY = Math.max(0, h - app.heightPixels);
+            }
+            int edge = Ui.dp(c, Ui.preferences(c).getInt("edge_space", DEFAULT_EDGE_DP));
+            int maxWidth = BlockerBounds.span(w, barX, gestureX, edge, 0);
+            maxHeight = BlockerBounds.span(h, barY, gestureY, edge, Ui.dp(c, 56));
+            int cardWidth = Math.min(maxWidth, OverlayWindows.width(c));
+            getChildAt(0).getLayoutParams().width = cardWidth;
+            window.setLayout(coverLauncher ? maxWidth : cardWidth,
+                coverLauncher ? maxHeight : WindowManager.LayoutParams.WRAP_CONTENT);
+            requestLayout();
+        }
+
+        @Override protected void onMeasure(int w, int h) {
+            if (MeasureSpec.getMode(h) == MeasureSpec.UNSPECIFIED || MeasureSpec.getSize(h) > maxHeight)
+                h = MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST);
+            super.onMeasure(w, h);
+        }
     }
 
     private static int limitHeight(Context context, int h) {

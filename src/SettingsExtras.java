@@ -51,7 +51,9 @@ final class SettingsExtras {
     static void about(MainActivity activity, LinearLayout parent) {
         LinearLayout about = parent;
         Ui.add(about, Ui.button(activity, "What’s new", () -> {
-            String notes = "2.10.1\nBlocker popups no longer create app cards in Recents. " +
+            String notes = "2.10.2\nBlockers leave space for Android navigation and edge swipes, including when Home is blocked. " +
+                "For wider gesture handles, adjust Space for edge gestures in Settings → Appearance.\n\n" +
+                "2.10.1\nBlocker popups no longer create app cards in Recents. " +
                 "Opening Recents hides the popup unless you enable Block access to Recents for a limiter. " +
                 "Emergency unlock highlights typing mistakes in red.\n\n" +
                 "2.10.0\nOpen Timers to run multiple countdowns, save presets and alternate work and rest rounds. " +

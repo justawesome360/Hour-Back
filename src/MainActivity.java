@@ -466,7 +466,7 @@ public final class MainActivity extends Activity {
     private void renderSettings() {
         SettingsIndex index = new SettingsIndex(this, content, openSettings);
         index.link(R.drawable.hb_palette, "Appearance", "Theme, colors and sizing",
-            "dark light AMOLED text font accent transparency launcher columns icons gesture edge width", () -> {
+            "dark light AMOLED text font accent transparency launcher columns icons gesture edge width navigation bar", () -> {
                 if (allowChanges()) Appearance.show(this);
             });
         index.link(R.drawable.hb_panels, "Panels", "Panel color, text and outlines",
@@ -522,7 +522,7 @@ public final class MainActivity extends Activity {
         Ui.add(focus, changeButton("Change unlock requirement", () -> Emergency.configure(this)), 6);
         SettingsExtras.add(this, index);
         index.endAdvanced();
-        SettingsExtras.about(this, index.group(R.drawable.hb_info, "Hour Back 2.10.1",
+        SettingsExtras.about(this, index.group(R.drawable.hb_info, "Hour Back 2.10.2",
             "What’s new and updates", "about version GitHub release changelog"));
         index.finish();
     }
