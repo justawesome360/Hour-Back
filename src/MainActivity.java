@@ -522,7 +522,7 @@ public final class MainActivity extends Activity {
         Ui.add(focus, changeButton("Change unlock requirement", () -> Emergency.configure(this)), 6);
         SettingsExtras.add(this, index);
         index.endAdvanced();
-        SettingsExtras.about(this, index.group(R.drawable.hb_info, "Hour Back 2.10.2",
+        SettingsExtras.about(this, index.group(R.drawable.hb_info, "Hour Back 2.10.3",
             "What’s new and updates", "about version GitHub release changelog"));
         index.finish();
     }

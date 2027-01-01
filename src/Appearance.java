@@ -19,8 +19,8 @@ import java.util.Locale;
 
 final class Appearance {
     private static final List<String> ACTIONS = Arrays.asList(
-        "dismiss", "lock", "launcher", "edit", "disable", "pause", "app", "rewards", "emergency");
-    private static final String[] LABELS = {"Dismiss", "Lock screen", "Launcher", "Edit", "Disable", "Pause",
+        "dismiss", "lock", "launcher", "app", "rewards", "emergency");
+    private static final String[] LABELS = {"Dismiss", "Lock screen", "Launcher",
         "Open Hour Back", "Earned time", "Emergency unlock"};
 
     private Appearance() {}
@@ -31,6 +31,7 @@ final class Appearance {
 
     static List<String> orderedActions(String saved) {
         ArrayList<String> ordered = new ArrayList<>();
+        // Older layouts and backups may still include retired buttons.
         for (String action : saved.split(",")) {
             if (ACTIONS.contains(action) && !ordered.contains(action)) {
                 ordered.add(action);

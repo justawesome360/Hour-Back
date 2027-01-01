@@ -55,9 +55,6 @@ final class BlockPopup {
     private Button emergencyExit;
     private boolean lockFailed;
     private final Runnable tick = this::updateTimer;
-    private Button edit;
-    private Button pause;
-    private Button disable;
 
     BlockPopup(LimiterService service, Store store) {
         this.service = service;
@@ -97,7 +94,6 @@ final class BlockPopup {
         reason = null;
         endAlert = null;
         endSummary = null;
-        edit = pause = disable = null;
     }
 
     void update(long now) {
@@ -115,10 +111,6 @@ final class BlockPopup {
             if (!why.contentEquals(reason.getText())) reason.setText(why);
         }
         updateEndAlert();
-        boolean editable = !store.locked(limiter);
-        edit.setEnabled(editable);
-        pause.setEnabled(editable);
-        disable.setEnabled(editable);
         if (timer != null) updateTimer();
     }
 
@@ -224,19 +216,6 @@ final class BlockPopup {
                     if (!settings && rule.launcher != Limiter.LAUNCHER_OFF) {
                         addLauncher(rule, card);
                     }
-                    break;
-                case "edit":
-                    edit = control(card, "Edit", () -> open("edit"));
-                    break;
-                case "disable":
-                    disable = control(card, "Disable", () -> {
-                        if (store.toggle(rule)) {
-                            close();
-                        }
-                    });
-                    break;
-                case "pause":
-                    pause = control(card, "Temporary pause", () -> open("pause"));
                     break;
                 case "app":
                     if (!timed) control(card, "Open Hour Back", () -> open("view"));
@@ -385,11 +364,8 @@ final class BlockPopup {
     }
 
     private void open(String control) {
-        if (preview || limiter == null || (("edit".equals(control) || "pause".equals(control)) && store.locked(limiter))) {
-            return;
-        }
-        String id = limiter.id;
-        service.openHourBack(id, control);
+        if (preview || limiter == null) return;
+        service.openHourBack(limiter.id, control);
         close();
     }
 
