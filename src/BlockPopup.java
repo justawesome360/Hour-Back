@@ -39,14 +39,9 @@ final class BlockPopup {
     private final Store store;
     private final Context host;
     private final boolean preview;
-    // One pending, single-use handoff on the main thread. Closing a block
-    // invalidates any delayed start before it can display stale controls.
-    private static BlockPopup waiting;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private BlockActivity activity;
-    private long request;
+    private boolean coverLauncher;
     private boolean settingsWarning;
-    private final Runnable fallback = this::showFallback;
     private Context themed;
     private volatile Dialog dialog;
     private Limiter limiter;
@@ -82,23 +77,17 @@ final class BlockPopup {
     }
 
     boolean visible() {
-        return waiting == this || (dialog != null && dialog.isShowing());
+        return dialog != null && dialog.isShowing();
     }
 
     void close() {
         pauseTimer();
         timer = null;
         openExit = emergencyExit = null;
-        handler.removeCallbacks(fallback);
-        if (waiting == this) waiting = null;
+        coverLauncher = false;
         if (dialog != null) {
             dialog.dismiss();
             dialog = null;
-        }
-        if (activity != null) {
-            BlockActivity old = activity;
-            activity = null;
-            if (!old.isFinishing()) old.finish();
         }
         themed = null;
         limiter = null;
@@ -113,11 +102,11 @@ final class BlockPopup {
         if (!visible()) {
             return;
         }
-        if (store.limiters.get(limiter.id) != limiter || store.bypass(limiter, null, now) || !limiter.blocked(now)) {
+        if (store.limiters.get(limiter.id) != limiter || store.bypass(limiter, null, now) || !limiter.blocked(now)
+                || (coverLauncher && !service.launcherBlocked())) {
             close();
             return;
         }
-        if (dialog == null) return;
         time.setText("Time limit active · " + Ui.duration(limiter.end() - now) + " left");
         if (reason != null && limiter.blockSource(now) == null) {
             String why = limiter.blockReason(now, null);
@@ -147,64 +136,28 @@ final class BlockPopup {
         close();
         limiter = rule;
         settingsWarning = settings;
-        if (preview) {
-            display(host);
-            return;
-        }
-        request = SystemClock.elapsedRealtimeNanos();
-        waiting = this;
-        // Some phones silently reject background activity starts. Keep controls
-        // available there with a bounded, non-modal overlay as a last resort.
-        handler.postDelayed(fallback, 2500);
-        try {
-            host.startActivity(new Intent(host, BlockActivity.class)
-                .putExtra("request", request)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
-        } catch (ActivityNotFoundException | SecurityException denied) {
-            handler.removeCallbacks(fallback);
-            showFallback();
-        }
-    }
-
-    private void showFallback() {
-        if (waiting != this) return;
-        // A launch immediately after Home can also be delayed. Accept the
-        // original ticket if Android delivers it after this temporary window.
+        // The service owns the window directly. There is no Activity, task,
+        // or pending start that can surface after the user enters Overview.
+        coverLauncher = !preview && !settings && service.launcherBlocked();
         display(host);
     }
 
-    static BlockPopup attach(BlockActivity screen) {
-        BlockPopup owner = waiting;
-        if (owner == null || owner.request != screen.getIntent().getLongExtra("request", -1)) return null;
-        owner.handler.removeCallbacks(owner.fallback);
-        waiting = null;
-        if (owner.dialog != null) {
-            owner.pauseTimer();
-            owner.dialog.dismiss();
-            owner.dialog = null;
-        }
-        owner.activity = screen;
-        owner.display(screen);
-        return owner;
+    boolean belowSystemUi() {
+        return dialog != null && dialog.getWindow().getAttributes().type
+            != WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY;
     }
 
-    void detached(BlockActivity screen) {
-        if (activity == screen) close();
-    }
-
-    boolean hosted() {
-        return activity != null;
-    }
-
-    void resize(BlockActivity screen) {
-        if (activity == screen && dialog != null) OverlayWindows.fit(dialog.getWindow(), screen);
+    void resize() {
+        if (dialog == null) return;
+        if (coverLauncher) OverlayWindows.fitLauncher(dialog, host);
+        else OverlayWindows.fit(dialog.getWindow(), host);
     }
 
     private void display(Context context) {
         boolean settings = settingsWarning;
         Limiter rule = limiter;
         themed = new ContextThemeWrapper(context, Ui.theme());
-        Dialog next = OverlayWindows.dialog(themed, !preview && activity == null);
+        Dialog next = OverlayWindows.dialog(themed, !preview);
         Window window = next.getWindow();
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         ScrollView scroll = OverlayWindows.panel(themed);
@@ -302,9 +255,10 @@ final class BlockPopup {
             }
         }
 
+        View content = scroll;
         if (timed) {
             lockFailed = false;
-            next.setContentView(OverlayWindows.withHeader(themed, timerHeader(rule), scroll));
+            content = OverlayWindows.withHeader(themed, timerHeader(rule), scroll);
             next.setOnShowListener(ignored -> {
                 if (dialog != next) return;
                 View decor = window.getDecorView();
@@ -315,14 +269,14 @@ final class BlockPopup {
                 });
                 updateTimer();
             });
-        } else {
-            next.setContentView(scroll);
         }
-        next.setCanceledOnTouchOutside(true);
+        if (coverLauncher) OverlayWindows.setLauncherContent(next, content);
+        else next.setContentView(content);
+        next.setCanceledOnTouchOutside(!coverLauncher);
         next.setOnCancelListener(ignored -> {
             if (next == dialog) {
                 pauseTimer();
-                if (!preview && activity != null && !activity.isFinishing() && service.keepHomeBlocked()) {
+                if (coverLauncher && service.launcherBlocked()) {
                     try {
                         next.show();
                         return;
@@ -336,9 +290,19 @@ final class BlockPopup {
                 }
             }
         });
-        OverlayWindows.fit(window, context);
+        if (coverLauncher) OverlayWindows.fitLauncher(next, context);
+        else OverlayWindows.fit(window, context);
         try {
-            next.show();
+            try {
+                next.show();
+            } catch (WindowManager.BadTokenException | SecurityException refused) {
+                // Overlay access can be revoked while the menu is being built.
+                // The connected service also has its own window token.
+                if (preview || window.getAttributes().type == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
+                    throw refused;
+                window.setType(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY);
+                next.show();
+            }
             dialog = next;
             if (preview) {
                 next.setOnDismissListener(ignored -> close());
@@ -384,7 +348,7 @@ final class BlockPopup {
     private void updateTimer() {
         handler.removeCallbacks(tick);
         if (timer == null || lockFailed) return;
-        // visible() also includes pending windows and hidden Recents hosts.
+        // Another system window can temporarily take focus from the dialog.
         if (dialog == null || !dialog.isShowing() || !timer.isShown() || !timer.hasWindowFocus()
                 || !service.canRelock(limiter)) {
             pauseTimer();

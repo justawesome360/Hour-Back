@@ -51,7 +51,7 @@ To download the latest version, do NOT download the source code. Unless you wann
 
 # Other:
 
-### Getting started with 2.10.0
+### Getting started with 2.10.1
 
 Open the signed APK linked at the top of the [latest release](https://github.com/justawesome360/Hour-Back/releases/latest). Tap **Update** on an existing installation. Your old limiters, alarms and reminders carry over. No account or Internet permission is required. The update button opens GitHub in your browser.
 
@@ -223,7 +223,9 @@ After sleep, a long gap in updates or an unidentified window, Hour Back waits fo
 
 - Choose a group of apps and a shared allowance and break. In **Advanced features**, add a daily budget, reset time, rollover cap, opening limit, weekday schedule, increasing block duration or continuous time away. The base allowance still applies. Returning too soon can restart a continuous break.
 - Choose warning times, ask for an intention and session length before opening, or delay changes that relax a limit. Place limiters in folders, hold and drag a title to reorder, or use **More → Preview blocker**. Duplicates start disabled with a fresh budget and opening count.
-- A block can lock a single limiter, all settings or neither. If Home is blocked, the popup stays available on Home until the break ends. Dismissing it there brings it back. Use **Open Hour Back**, **Emergency unlock** or an allowed shortcut to leave the popup. **Launch an app** shows a grid of shortcuts. Existing limits still apply. With Recents counting enabled, reaching a limit there takes you Home once. You can reopen Recents. Detection depends on your launcher.
+- A block can lock a single limiter, all settings or neither. The app limiter service displays the blocker popup directly, so it has no app card in Recents. Hour Back’s main screen still has its own card.
+- Opening Recents hides the popup by default. With **Block the home screen** enabled, returning Home during a break brings it back, even if you swiped away Hour Back’s main card. Dismissing the popup on blocked Home brings it back too. Use **Open Hour Back**, **Emergency unlock** or a shortcut under **Launch an app** to leave the popup. Existing limits still apply.
+- To cover Recents during a break, open **Limiters → Edit → Advanced features → Block access to Recents**. This is off by default, including for existing limiters. **Count time in Recents** still controls only how usage adds up. Reaching a time limit there takes you Home once. Home and Recents detection depends on the launcher and the **Hour Back app limiter** accessibility service staying enabled.
 - In **Tools → Advanced features → Website blocking**, optionally configure domains, then enable **Hour Back website filter** separately in Accessibility. This permission allows screen access. The filter checks supported browser address bars locally and sends Back on a match. Hidden address bars, embedded views, browser versions and unsupported browsers can prevent detection. The filter does not log URLs.
 
 ### Tools
@@ -232,6 +234,7 @@ After sleep, a long gap in updates or an unidentified window, Hour Back waits fo
 - **Time bank** appears after you enable rewards in **Settings → Advanced features**. Create tasks and claim minutes on the honor system. Set daily and balance caps, carryover, confirmation and eligible apps. Optionally earn minutes automatically from time spent in selected productive apps. Spending starts a continuous timed pass for one app. Each strict limiter needs explicit permission to accept earned time.
 - **Stats** also has its own main tab. Open **Reports & daily goal** for daily, weekly, monthly and yearly comparisons.
 - **Emergency unlock** defaults to 20 random letters and one minute. Choose one app, one limiter or everything. A full unlock also silences current alerts. Type an optional reason for your local history. To change the challenge or waiting period, solve the current challenge in **Settings → Advanced features**. History can be cleared separately from statistics.
+- Incorrect and extra characters appear in red with an underline as you type letters, words or a custom passage. Fixing them clears the marks. Spaces and capitalization are ignored. For math challenges, an incorrect answer turns red only after you submit it.
 
 ### Reminders and alarms
 
@@ -247,15 +250,15 @@ Automatic local backups keep up to three changed settings snapshots. Export a ZI
 
 ### Building from source
 
-Use a JDK, Android SDK Platform 35, Build Tools 35.0.0 and zip. Set `ANDROID_HOME`, `APK_KEYSTORE` and `APK_KEY_ALIAS` and run `./build.sh`. The signed APK goes to `build/hour-back-2.10.0.apk`. Keep the signing key private and use the same one for future releases. Minimum Android version is 6.0 (API 23). Quick Settings tiles require Android 7 or later.
+Use a JDK, Android SDK Platform 35, Build Tools 35.0.0 and zip. Set `ANDROID_HOME`, `APK_KEYSTORE` and `APK_KEY_ALIAS` and run `./build.sh`. The signed APK goes to `build/hour-back-2.10.1.apk`. Keep the signing key private and use the same one for future releases. Minimum Android version is 6.0 (API 23). Quick Settings tiles require Android 7 or later.
 
 Run the core checks in Bash with a JDK and Android SDK.
 
 ```bash
 mkdir -p build/test
 platform="$ANDROID_HOME/platforms/android-35/android.jar"
-javac -cp "$platform" -d build/test src/{Limiter,BlockNotice,ForegroundUsage,PrivateSpace,FocusPolicy,Signal,TimerState,AlertSchedule,ScreenLock}.java tests/{FocusPolicyTest,LimiterTest,ForegroundUsageTest,PrivateSpaceTest,AlertScheduleTest,ScreenLockTest}.java
-for test in FocusPolicyTest LimiterTest ForegroundUsageTest PrivateSpaceTest AlertScheduleTest ScreenLockTest
+javac -cp "$platform" -d build/test src/{Limiter,BlockNotice,ForegroundUsage,PrivateSpace,FocusPolicy,Signal,TimerState,AlertSchedule,ScreenLock,Apps,ScreenContext,ChallengeTypos}.java tests/{FocusPolicyTest,LimiterTest,ForegroundUsageTest,PrivateSpaceTest,AlertScheduleTest,ScreenLockTest,HomeScreenTest,ChallengeTyposTest}.java
+for test in FocusPolicyTest LimiterTest ForegroundUsageTest PrivateSpaceTest AlertScheduleTest ScreenLockTest HomeScreenTest ChallengeTyposTest
 do
     java -ea -cp "build/test:$platform" com.justawesome360.comingsoon.$test
 done

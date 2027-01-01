@@ -26,6 +26,15 @@ public class FocusPolicyTest {
         rule.blockHome = true;
         assert FocusPolicy.blocking(rules, "launcher", true, now, 0) == rule;
         assert FocusPolicy.blocking(rules, Limiter.RECENTS, true, now, 0) == null;
+        other.blockRecents = true;
+        assert FocusPolicy.blocking(rules, Limiter.RECENTS, false, now, 0) == null;
+        other.blockUntil = now + 2000;
+        assert FocusPolicy.blocking(rules, Limiter.RECENTS, false, now, 0) == other;
+        assert FocusPolicy.blocking(rules, Limiter.RECENTS, true, now, 0) == other;
+        assert FocusPolicy.blocking(rules, "launcher", true, now, 0) == rule;
+        assert FocusPolicy.blocking(rules, Limiter.RECENTS, false, now, now + 1) == null;
+        assert FocusPolicy.blocking(rules, Limiter.RECENTS, false, now + 2000, 0) == null;
+        other.blockUntil = 0;
         assert FocusPolicy.locked(rules, rule, now, 0);
         assert !FocusPolicy.locked(rules, other, now, 0);
         assert !rule.pause(1, now, false) && !rule.setEnabled(false, now, false);

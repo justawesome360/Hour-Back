@@ -4,7 +4,13 @@ import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Typeface;
 import android.os.Bundle;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.NoCopySpan;
+import android.text.Spanned;
+import android.text.TextPaint;
+import android.text.TextWatcher;
+import android.text.style.CharacterStyle;
 import android.view.Gravity;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -57,6 +63,25 @@ public final class EmergencyActivity extends Activity {
         SharedPreferences prefs=Panel.prefs(c);
         int type=prefs.getInt("challengeType",0);
         return type==0?Store.get(c).challengeLength+" letters":TYPES[type];
+    }
+
+    private static final class Typo extends CharacterStyle implements NoCopySpan {
+        private final int color;
+
+        Typo(int color) { this.color = color; }
+
+        @Override public void updateDrawState(TextPaint paint) {
+            paint.setColor(color);
+            paint.setUnderlineText(true);
+        }
+    }
+
+    private static void highlight(Editable input, String solution, boolean math, boolean rejected) {
+        // Only change our own spans. Leave text, selection and IME composition alone.
+        for (Typo typo : input.getSpans(0, input.length(), Typo.class)) input.removeSpan(typo);
+        int red = PanelColors.readable(0xffff6868, Ui.mix(Ui.BACKGROUND, Ui.CARD, 40));
+        ChallengeTypos.find(solution, input, math, rejected, (start, end) ->
+            input.setSpan(new Typo(red), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE));
     }
 
     private void showChallenge() {
@@ -118,6 +143,14 @@ public final class EmergencyActivity extends Activity {
         entry.setHint(type==2?"Answer":"Type the text above");
         entry.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        entry.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence text, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable input) {
+                if (entry.getError() != null) entry.setError(null);
+                highlight(input, solution, type == 2, false);
+            }
+        });
         Ui.add(form, entry, 8);
         ArrayList<String> names=new ArrayList<>(),ids=new ArrayList<>();
         names.add("Everything");ids.add("");
@@ -150,6 +183,7 @@ public final class EmergencyActivity extends Activity {
             }
             String answer = entry.getText().toString().replace(" ", "");
             if (!solution.equalsIgnoreCase(answer)) {
+                if (type == 2) highlight(entry.getText(), solution, true, true);
                 entry.setError("Check your answer and try again");
                 return;
             }

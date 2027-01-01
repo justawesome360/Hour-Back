@@ -6,12 +6,15 @@ import android.graphics.Insets;
 import android.os.Build;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
+import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.View;
 import android.view.View.MeasureSpec;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.WindowMetrics;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 
@@ -47,6 +50,10 @@ final class OverlayWindows {
     }
 
     static int width(Context c) {
+        return width(c, false);
+    }
+
+    private static int width(Context c, boolean launcherArea) {
         int edge = Ui.dp(c, Ui.preferences(c).getInt("edge_space", 28));
         int screen = c.getResources().getDisplayMetrics().widthPixels;
         if (Build.VERSION.SDK_INT >= 30) {
@@ -56,9 +63,40 @@ final class OverlayWindows {
             screen = metrics.getBounds().width();
             edge = Math.max(edge, Math.max(safe.left, safe.right));
         }
+        int usable = Math.max(1, screen - 2 * Math.min(screen / 4, edge));
+        if (launcherArea) return usable;
         int percent = Ui.preferences(c).getInt("popup_width", 92);
         int requested = Math.min(Ui.dp(c, 640), screen * percent / 100);
-        return Math.max(1, Math.min(requested, screen - 2 * Math.min(screen / 4, edge)));
+        return Math.max(1, Math.min(requested, usable));
+    }
+
+    // Cover launcher icons outside the card without making an accessibility
+    // overlay touch-modal. A modal window can also eat the system buttons.
+    // The gesture margins and system bars stay outside this window.
+    static void setLauncherContent(Dialog dialog, View card) {
+        Window window = dialog.getWindow();
+        window.clearFlags(WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH);
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowManager.LayoutParams params = window.getAttributes();
+            params.setFitInsetsTypes(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()
+                | WindowInsets.Type.systemGestures());
+            params.setFitInsetsIgnoringVisibility(true);
+            window.setAttributes(params);
+        }
+        FrameLayout area = new FrameLayout(card.getContext()) {
+            @Override protected void onMeasure(int w, int h) {
+                card.getLayoutParams().width = width(getContext());
+                super.onMeasure(w, h);
+            }
+        };
+        area.setClickable(true);
+        area.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        area.addView(card, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        dialog.setContentView(area);
+    }
+
+    static void fitLauncher(Dialog dialog, Context context) {
+        dialog.getWindow().setLayout(width(context, true), WindowManager.LayoutParams.MATCH_PARENT);
     }
 
     private static int limitHeight(Context context, int h) {

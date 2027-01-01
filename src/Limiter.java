@@ -31,6 +31,7 @@ final class Limiter {
 
     int lockMode = LOCK_THIS;
     boolean countRecents;
+    boolean blockRecents;
     boolean blockHome;
     int launcher;
     Set<String> shortcuts = new LinkedHashSet<>();
@@ -497,7 +498,8 @@ final class Limiter {
             || (sessionMode != old.sessionMode && sessionMode != ACCUMULATE && old.sessionMode != RESET_ON_EXIT)
             || (sessionMode == RESET_AFTER && old.sessionMode == RESET_AFTER && resetAfterMinutes < old.resetAfterMinutes)
             || !packages.containsAll(old.packages) || (!countRecents && old.countRecents)
-            || (!blockHome && old.blockHome) || (allowRewards && !old.allowRewards)
+            || (!blockRecents && old.blockRecents) || (!blockHome && old.blockHome)
+            || (allowRewards && !old.allowRewards)
             || (old.autoLock && (!autoLock || relockSeconds > old.relockSeconds
                 || (old.resumeRelock && !resumeRelock)))
             || (lockMode != old.lockMode && (lockMode == LOCK_NONE || old.lockMode == LOCK_ALL))

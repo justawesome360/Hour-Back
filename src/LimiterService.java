@@ -31,7 +31,6 @@ public final class LimiterService extends AccessibilityService {
     private boolean asleep;
     private final Countdown countdown = new Countdown(this);
     private long sentHomeAt;
-    private long openingRecentsUntil;
     private Limiter pendingBlock;
     private boolean registered;
     private boolean reminded;
@@ -77,19 +76,23 @@ public final class LimiterService extends AccessibilityService {
                 if (asleep) enforce(null);
                 String reason = intent.getStringExtra("reason");
                 if ("recentapps".equals(reason)) {
-                    // Finishing the translucent host too early reveals Home briefly
-                    // and can steal focus back from Overview on slower launchers.
-                    if (popup.visible()) openingRecentsUntil = SystemClock.elapsedRealtime() + 3_000;
+                    boolean leavingHome = ScreenContext.HOME.equals(usage.current()) && popup.visible();
                     transition(Limiter.RECENTS, SystemClock.uptimeMillis());
+                    if (leavingHome) usage.leavingHomePopup(SystemClock.uptimeMillis());
                 } else if ("homekey".equals(reason)) {
-                    openingRecentsUntil = 0;
                     // Ignore only the Home broadcast we requested to exit a blocked app.
                     if (ScreenContext.HOME.equals(usage.current()) && sentHomeAt != 0
                             && SystemClock.elapsedRealtime() - sentHomeAt < 3_000) {
                         sentHomeAt = 0;
                         return;
                     }
+                    if (homePending && ScreenContext.HOME.equals(usage.current())) {
+                        // A real Home key supersedes any delay for Overview.
+                        awaitHome(pendingBlock);
+                        return;
+                    }
                     if (popup.visible()) {
+                        if (keepHomeBlocked()) return;
                         popup.close();
                         if (ScreenContext.HOME.equals(usage.current())) {
                             onPopupDismissed();
@@ -125,7 +128,6 @@ public final class LimiterService extends AccessibilityService {
             returnToHome = ScreenContext.HOME.equals(usage.current());
             asleep = true;
             sentHomeAt = 0;
-            openingRecentsUntil = 0;
             suspendWindow(uptime);
             observeSessions(":asleep", false);
         } else usage.suspend(uptime);
@@ -152,7 +154,7 @@ public final class LimiterService extends AccessibilityService {
         screenLock.observe(store.limiters, System.currentTimeMillis(), null, false, null);
         afterLock = null;
         returnToHome = false;
-        sentHomeAt = openingRecentsUntil = 0;
+        sentHomeAt = 0;
         suspendWindow(SystemClock.uptimeMillis());
         phoneState = new PhoneState();
         asleep = !observePhone();
@@ -215,16 +217,16 @@ public final class LimiterService extends AccessibilityService {
         long eventAt = event.getEventTime();
         if (usage.outdated(eventAt)) return;
         String next = screens.identify(event, usage.current());
-        if (next == null) return;
+        if (next == null || usage.homeEcho(next, eventAt)) return;
         if (store.excludePrivate && event.getPackageName() != null
                 && PrivateSpace.container(event.getPackageName().toString(), String.valueOf(event.getClassName()))) {
             next = PrivateSpace.EXCLUDED;
         }
-        // Home cannot spend app time. Its popup must survive launcher child
-        // windows and the notification shade without being torn down and
-        // requested again. Real app, Settings and Recents events still win.
-        if (ScreenContext.UNKNOWN.equals(next) && homePopupVisible()
-                && screens.homeInterruption(event, popup.hosted())) return;
+        // A launcher can report a child window immediately after returning
+        // from Overview, before checkHome has had time to show the controls.
+        // Never turn an unknown window into a new Home or app visit.
+        if (ScreenContext.UNKNOWN.equals(next) && launcherPopupActive()
+                && screens.launcherInterruption(event, popup.belowSystemUi())) return;
         long uptime = SystemClock.uptimeMillis();
         if (ScreenContext.UNKNOWN.equals(next) || usage.delayed(eventAt, uptime)) {
             returnToHome = false;
@@ -365,15 +367,13 @@ public final class LimiterService extends AccessibilityService {
         if (changed) {
             // A launcher can announce its own activity briefly while switching to Overview.
             handler.removeCallbacks(checkHome);
+            // Drop the old window first. Only rules for the new screen may
+            // put controls back, including when entering or leaving Overview.
+            popup.close();
             if (homePending) {
-                handler.postDelayed(checkHome, Math.max(400L, openingRecentsUntil - SystemClock.elapsedRealtime()));
+                handler.postDelayed(checkHome, 400L);
             } else {
                 pendingBlock = null;
-                boolean recents = Limiter.RECENTS.equals(next);
-                if (!recents) openingRecentsUntil = 0;
-                // The system hides the activity underneath Recents. onStop cleans it up.
-                if (!recents || !popup.hosted()) popup.close();
-                else popup.pauseTimer();
             }
         }
         // An app's last partial second must not eject a user who just
@@ -397,11 +397,11 @@ public final class LimiterService extends AccessibilityService {
 
     private Limiter blocking(long now) {
         String foreground = usage.current();
-        if (foreground == null || Limiter.RECENTS.equals(foreground) || store.unlocked(now)) return null;
+        if (foreground == null || store.unlocked(now)) return null;
         boolean home = ScreenContext.HOME.equals(foreground);
         Limiter first = null;
         for (Limiter rule : store.limiters.values()) {
-            if (rule.blocked(now) && (home ? rule.blockHome : rule.packages.contains(foreground))
+            if (rule.blocked(now) && FocusPolicy.covers(rule, foreground, home)
                     && !store.bypass(rule,foreground,now)) {
                 if (rule.autoLock && Build.VERSION.SDK_INT >= 28) return rule;
                 if (first == null) first = rule;
@@ -489,11 +489,10 @@ public final class LimiterService extends AccessibilityService {
             if (!home) returnHome(fresh);
             if (automaticLock(fresh) || !home) return;
         }
-        if (Limiter.RECENTS.equals(foreground)) {
-            // Leave Overview only at the threshold. Reopening it during the break is allowed.
-            if (activated != null && activated.blocked(now)) {
-                returnHome(activated);
-            }
+        if (Limiter.RECENTS.equals(foreground) && activated != null && activated.blocked(now)) {
+            // Reaching the usage threshold in Overview still sends Home once.
+            // Reopening Overview is governed solely by blockRecents.
+            returnHome(activated);
             return;
         }
         if (ScreenContext.SETTINGS.equals(foreground)) {
@@ -512,7 +511,7 @@ public final class LimiterService extends AccessibilityService {
         if (rule == null || screens.protectedApp(foreground)) {
             return;
         }
-        if (ScreenContext.HOME.equals(foreground)) {
+        if (home || Limiter.RECENTS.equals(foreground)) {
             if (!homePending && !popup.visible() && !inHourBack()) {
                 popup.show(rule, false);
             }
@@ -558,7 +557,7 @@ public final class LimiterService extends AccessibilityService {
         long now = System.currentTimeMillis();
         return connected && interactive() && !asleep && !inHourBack() && rule.autoLock
             && store.limiters.get(rule.id) == rule && rule.blocked(now)
-            && (ScreenContext.HOME.equals(foreground) || rule.packages.contains(foreground))
+            && (ScreenContext.HOME.equals(foreground) || FocusPolicy.covers(rule, foreground, false))
             && !screens.protectedApp(foreground) && !store.bypass(rule, foreground, now);
     }
 
@@ -579,6 +578,14 @@ public final class LimiterService extends AccessibilityService {
             && blocking(System.currentTimeMillis()) != null;
     }
 
+    private boolean launcherScreen() {
+        return ScreenContext.HOME.equals(usage.current()) || Limiter.RECENTS.equals(usage.current());
+    }
+
+    boolean launcherBlocked() {
+        return launcherScreen() && interactive() && blocking(System.currentTimeMillis()) != null;
+    }
+
     boolean lockScreen() {
         if (Build.VERSION.SDK_INT < 28) return false;
         try {
@@ -589,8 +596,8 @@ public final class LimiterService extends AccessibilityService {
     }
 
     void onPopupDismissed() {
-        // Recheck the current Home rule in case it expired while the popup was open.
-        if (ScreenContext.HOME.equals(usage.current()) && interactive()) {
+        // Check the current rule again in case it expired while the popup was open.
+        if (launcherScreen() && interactive()) {
             enforce(null);
         }
     }
@@ -601,7 +608,7 @@ public final class LimiterService extends AccessibilityService {
     void leavePopup(Runnable launch) {
         long requestedAt = SystemClock.uptimeMillis();
         launch.run();
-        if (ScreenContext.HOME.equals(usage.current())) {
+        if (launcherScreen()) {
             usage.suspend(requestedAt);
             pendingBlock = null;
             homePending = false;
@@ -618,13 +625,19 @@ public final class LimiterService extends AccessibilityService {
         leavePopup(() -> startActivity(intent));
     }
 
-    private boolean homePopupVisible() {
-        return ScreenContext.HOME.equals(usage.current()) && popup != null && popup.visible();
+    private boolean launcherPopupActive() {
+        return launcherScreen() && popup != null
+            && (popup.visible() || homePending && keepHomeBlocked());
+    }
+
+    @Override public void onConfigurationChanged(android.content.res.Configuration config) {
+        super.onConfigurationChanged(config);
+        if (popup != null) popup.resize();
     }
 
     @Override public void onInterrupt() {
         // Android can interrupt accessibility feedback without changing apps.
-        if (homePopupVisible() && interactive()) {
+        if (launcherPopupActive() && interactive()) {
             popup.pauseTimer();
             return;
         }

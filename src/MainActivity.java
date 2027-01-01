@@ -522,7 +522,7 @@ public final class MainActivity extends Activity {
         Ui.add(focus, changeButton("Change unlock requirement", () -> Emergency.configure(this)), 6);
         SettingsExtras.add(this, index);
         index.endAdvanced();
-        SettingsExtras.about(this, index.group(R.drawable.hb_info, "Hour Back 2.10.0",
+        SettingsExtras.about(this, index.group(R.drawable.hb_info, "Hour Back 2.10.1",
             "What’s new and updates", "about version GitHub release changelog"));
         index.finish();
     }
@@ -846,13 +846,16 @@ public final class MainActivity extends Activity {
         LinearLayout more = advanced.body;
         EditText folder = field(more, "Folder (optional)", current == null ? "" : current.folder, false);
         CheckBox recents = check(more, "Count time in Recents", current != null && current.countRecents);
-        Ui.add(more, Ui.label(this, "Only counts when you open Recents directly from a selected app. Android can’t tell which preview you’re watching. At the limit, Hour Back takes you Home once.",
+        Ui.add(more, Ui.label(this, "Only counts when you open Recents directly from a selected app. Android can’t tell which preview you’re watching. At the limit, Hour Back takes you Home.",
             13, Ui.MUTED, false), 0);
         CheckBox allow = Rewards.enabled(this) ? check(more, "Allow earned time during strict blocks", current != null && current.allowRewards) : null;
         LimitOptions options = new LimitOptions(advanced, current);
-        Ui.add(more, Ui.label(this, "Home screen and popup", 16, Ui.MINT, true), 14);
+        Ui.add(more, Ui.label(this, "Home screen, Recents and popup", 16, Ui.MINT, true), 14);
         CheckBox home = check(more, "Block the home screen", current != null && current.blockHome);
         Ui.add(more, Ui.label(this, "While Home is blocked, dismissing the popup brings it right back. Use Open Hour Back to enter the app.",
+            13, Ui.MUTED, false), 0);
+        CheckBox blockRecents = check(more, "Block access to Recents", current != null && current.blockRecents);
+        Ui.add(more, Ui.label(this, "Show the blocker over Recents during this break. Counting time in Recents is a separate option.",
             13, Ui.MUTED, false), 0);
         Spinner launcher = spinner(more, "Popup launcher", new String[] {
             "Off", "Default apps", "Choose for this limiter", "All installed apps"
@@ -943,6 +946,7 @@ public final class MainActivity extends Activity {
             limiter.packages = new LinkedHashSet<>(selected);
             limiter.lockMode = lockMode.getSelectedItemPosition();
             limiter.blockHome = home.isChecked();
+            limiter.blockRecents = blockRecents.isChecked();
             limiter.countRecents = recents.isChecked();
             limiter.launcher = launcherMode;
             limiter.shortcuts = shortcuts;

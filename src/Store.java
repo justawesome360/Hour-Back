@@ -161,6 +161,7 @@ final class Store {
         readPackages(item.optJSONArray("shortcuts"), limiter.shortcuts);
         limiter.launcher = item.optInt("launcher", Limiter.LAUNCHER_OFF);
         limiter.countRecents = item.optBoolean("recents");
+        limiter.blockRecents = Boolean.TRUE.equals(item.opt("blockRecents"));
         limiter.blockHome = item.optBoolean("home");
         limiter.message = item.optString("message", "");
         limiter.image = item.optString("image", "");
@@ -237,7 +238,8 @@ final class Store {
             .put("allowance", limiter.allowanceMinutes).put("block", limiter.blockMinutes)
             .put("lock_mode", limiter.lockMode).put("enabled", limiter.enabled)
             .put("launcher", limiter.launcher).put("shortcuts", new JSONArray(limiter.shortcuts))
-            .put("recents", limiter.countRecents).put("home", limiter.blockHome)
+            .put("recents", limiter.countRecents).put("blockRecents", limiter.blockRecents)
+            .put("home", limiter.blockHome)
             .put("message", limiter.message).put("image", limiter.image).put("endSound", limiter.endSound)
             .put("used", limiter.usedMillis).put("blocked", limiter.blockUntil).put("paused", limiter.pauseUntil);
         item.put("folder",limiter.folder).put("allowRewards",limiter.allowRewards)

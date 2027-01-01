@@ -23,6 +23,7 @@ final class ScreenContext {
     private final Set<String> homePackages = new HashSet<>();
     private final Set<String> settingsPackages = new HashSet<>();
     private final Set<String> recentsTitles = new HashSet<>();
+    private final Set<String> homeTitles = new HashSet<>();
     private final Set<String> protectedApps;
 
     ScreenContext(Context context) {
@@ -32,6 +33,7 @@ final class ScreenContext {
         recentsTitles.add("recent apps");
         recentsTitles.add("recents");
         recentsTitles.add("overview");
+        homeTitles.add("home screen");
         Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
         for (ResolveInfo handler : pm.queryIntentActivities(home, 0)) {
             ActivityInfo info = handler.activityInfo;
@@ -60,6 +62,12 @@ final class ScreenContext {
                     recentsTitles.add(resources.getString(id).toLowerCase(Locale.ROOT));
                 }
             }
+            if (homePackages.contains(pkg)) {
+                for (String name : new String[]{"accessibility_home_screen", "home_screen", "accessibility_workspace"}) {
+                    int id = resources.getIdentifier(name, "string", pkg);
+                    if (id != 0) homeTitles.add(resources.getString(id).toLowerCase(Locale.ROOT));
+                }
+            }
         } catch (PackageManager.NameNotFoundException | Resources.NotFoundException ignored) {
             // Some system launchers do not publish their labels to apps.
         }
@@ -69,13 +77,32 @@ final class ScreenContext {
         return protectedApps.contains(pkg);
     }
 
-    // Only used after identification failed. The normal activity host goes
-    // below System UI and stops on navigation. An overlay has no such guard.
-    boolean homeInterruption(AccessibilityEvent event, boolean hosted) {
+    // Called only for an already confirmed launcher visit. Accessibility windows
+    // can sit above the notification shade, so yield to System UI in that case.
+    boolean launcherInterruption(AccessibilityEvent event, boolean belowSystemUi) {
         CharSequence source = event.getPackageName();
         String pkg = source == null ? "" : source.toString();
         return homePackages.contains(pkg)
-            || (hosted && (pkg.isEmpty() || "com.android.systemui".equals(pkg)));
+            || (belowSystemUi && (pkg.isEmpty() || "com.android.systemui".equals(pkg)));
+    }
+
+    // Quickstep-style launchers can switch panels without changing activities.
+    // Only explicit, appearing launcher labels can confirm this kind of return.
+    // A disappearing Overview might reveal any app, not necessarily Home.
+    static String paneScreen(boolean launcher, boolean systemUi, String current, int changes,
+            Iterable<CharSequence> titles, Set<String> homeLabels, Set<String> recentsLabels) {
+        if ((!launcher && !systemUi) || (changes & AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_DISAPPEARED) != 0)
+            return null;
+        if (current != null && !HOME.equals(current) && !Limiter.RECENTS.equals(current)) return null;
+        boolean home = false;
+        for (CharSequence title : titles) {
+            if (title == null) continue;
+            String label = title.toString().trim().toLowerCase(Locale.ROOT);
+            if (label.isEmpty()) continue;
+            if (recentsLabels.contains(label)) return Limiter.RECENTS;
+            if (launcher && homeLabels.contains(label)) home = true;
+        }
+        return home ? HOME : null;
     }
 
     // null means a known transient event. UNKNOWN means a real change may
@@ -84,22 +111,23 @@ final class ScreenContext {
         if (event.getPackageName() == null) return UNKNOWN;
         String pkg = event.getPackageName().toString();
         boolean own = pkg.equals(context.getPackageName());
+        boolean launcher = homePackages.contains(pkg);
+        boolean systemUi = "com.android.systemui".equals(pkg);
+        int changes = event.getContentChangeTypes();
+        if ((changes & (AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_DISAPPEARED
+                | AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_TITLE
+                | AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_APPEARED)) != 0) {
+            if (!launcher && !systemUi) return null;
+            return paneScreen(launcher, systemUi, current, changes, event.getText(), homeTitles, recentsTitles);
+        }
         if (event.getClassName() == null) return own ? null : UNKNOWN;
         String name = event.getClassName().toString();
         if (pkg.isEmpty() || name.isEmpty()) return own ? null : UNKNOWN;
-        // Pane announcements include disappearing views and title changes
-        // inside an activity. They are not evidence of an app opening.
-        if ((event.getContentChangeTypes() & (AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_DISAPPEARED
-                | AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_TITLE
-                | AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_APPEARED)) != 0) return null;
-        // The transient dialog belongs to the underlying screen for enforcement.
-        if (own && BlockActivity.class.getName().equals(name)) return null;
         if (name.equals("android.inputmethodservice.SoftInputWindow")
                 || name.equals("android.widget.Toast")
                 || "com.android.systemui".equals(pkg) && (name.contains("VolumeDialog")
                     || name.endsWith(".VolumePanel"))) return null;
-        boolean launcher = homePackages.contains(pkg);
-        if (launcher || "com.android.systemui".equals(pkg) || pkg.endsWith(".recents")) {
+        if (launcher || systemUi || pkg.endsWith(".recents")) {
             String type = name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
             if (type.contains("recents") || type.contains("overview") || type.contains("recentapps")) {
                 return Limiter.RECENTS;

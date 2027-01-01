@@ -19,6 +19,7 @@ final class ForegroundUsage {
     private long sampledAt;
     private long lastUptime = -1, lastElapsed;
     private long wakeUntil;
+    private long homeEchoUntil = -1;
 
     String current() { return current; }
 
@@ -57,8 +58,21 @@ final class ForegroundUsage {
         return eventAt > now || now - eventAt > MAX_GAP;
     }
 
+    // Removing a focused overlay for the Recents key can briefly give focus
+    // back to the launcher underneath. Only that unconfirmed handoff can
+    // produce an echo. A Home key or confirmed Overview goes through enter()
+    // and ends the guard immediately, even on a very fast return.
+    void leavingHomePopup(long now) {
+        if (Limiter.RECENTS.equals(current)) homeEchoUntil = now + 750;
+    }
+
+    boolean homeEcho(String next, long eventAt) {
+        return ScreenContext.HOME.equals(next) && eventAt <= homeEchoUntil;
+    }
+
     // Call only for an ordered, verified app, launcher or system transition.
     boolean enter(String next, long eventAt, long now) {
+        homeEchoUntil = -1;
         boolean opening = !next.equals(lastVisit);
         if (!Limiter.RECENTS.equals(next)) {
             recentsFrom = null;
@@ -72,6 +86,7 @@ final class ForegroundUsage {
     }
 
     void suspend(long at) {
+        homeEchoUntil = -1;
         current = null;
         recentsFrom = null;
         lastWindowAt = Math.max(lastWindowAt, at);

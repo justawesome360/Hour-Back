@@ -51,7 +51,10 @@ final class SettingsExtras {
     static void about(MainActivity activity, LinearLayout parent) {
         LinearLayout about = parent;
         Ui.add(about, Ui.button(activity, "What’s new", () -> {
-            String notes = "2.10.0\nOpen Timers to run multiple countdowns, save presets and alternate work and rest rounds. " +
+            String notes = "2.10.1\nBlocker popups no longer create app cards in Recents. " +
+                "Opening Recents hides the popup unless you enable Block access to Recents for a limiter. " +
+                "Emergency unlock highlights typing mistakes in red.\n\n" +
+                "2.10.0\nOpen Timers to run multiple countdowns, save presets and alternate work and rest rounds. " +
                 "Pause, resume or add a minute from the notification. Choose a chime, alarm, popup or lock-screen alert.\n\n" +
                 "2.9.5\nChoose panel and text colors in Settings → Panels. Add a text outline, " +
                 "adjust its width or let Hour Back pick contrasting colors.\n\n" +

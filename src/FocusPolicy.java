@@ -25,12 +25,19 @@ final class FocusPolicy {
         }
     }
 
+    // Some launchers own both Home and Overview. Counting a visit to Overview
+    // has no bearing on access to it after a break has begun.
+    static boolean covers(Limiter rule, String foreground, boolean home) {
+        if (Limiter.RECENTS.equals(foreground)) return rule.blockRecents;
+        return home ? rule.blockHome : rule.packages.contains(foreground);
+    }
+
     static Limiter blocking(Iterable<Limiter> rules, String foreground, boolean home, long now, long unlockUntil) {
-        if (now < unlockUntil || foreground == null || Limiter.RECENTS.equals(foreground)) {
+        if (now < unlockUntil || foreground == null) {
             return null;
         }
         for (Limiter rule : rules) {
-            if (rule.blocked(now) && (home ? rule.blockHome : rule.packages.contains(foreground))) {
+            if (rule.blocked(now) && covers(rule, foreground, home)) {
                 return rule;
             }
         }
