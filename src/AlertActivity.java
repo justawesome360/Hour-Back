@@ -6,6 +6,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.view.Gravity;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
@@ -84,6 +85,12 @@ public final class AlertActivity extends Activity {
         }
         controls.update();
         if (visible) {
+            // Android can resume this activity before the display lights up.
+            // Only suppress the fallback once the alert has actually been on screen.
+            if (signal.lockAlert != null && !signal.lockAlert.opened
+                    && getSystemService(PowerManager.class).isInteractive()) {
+                signal.lockAlert.opened = true;
+            }
             handler.postDelayed(update, 500L);
         }
     }
@@ -92,7 +99,6 @@ public final class AlertActivity extends Activity {
     protected void onResume() {
         super.onResume();
         visible = true;
-        if (active() && signal.lockAlert != null) signal.lockAlert.opened = true;
         AlertService.refreshIfRunning();
         if (controls != null) controls.resumeMedia();
         refresh();
