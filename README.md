@@ -51,18 +51,31 @@ To download the latest version, do NOT download the source code. Unless you wann
 
 # Other:
 
-### Getting started with 2.9.5
+### Getting started with 2.10.0
 
 Open the signed APK linked at the top of the [latest release](https://github.com/justawesome360/Hour-Back/releases/latest). Tap **Update** on an existing installation. Your old limiters, alarms and reminders carry over. No account or Internet permission is required. The update button opens GitHub in your browser.
 
 ### Find your way around
 
-The five main tabs are at the bottom. **Unlock** at the top opens the emergency challenge. **Tools** has shortcuts for focus profiles, Trash and other controls. Use **Settings → Find a setting** to search for features such as “backup”, “snooze”, “theme” or “launcher”. Search includes Advanced features.
+The six main tabs are at the bottom. **Unlock** at the top opens the emergency challenge. **Tools** has shortcuts for focus profiles, Trash and other controls. Use **Settings → Find a setting** to search for features such as “backup”, “snooze”, “theme” or “launcher”. Search includes Advanced features.
 
 - **Limiters** shows remaining time, each break length and the alert choice. Tap **Edit** to change a rule or **Pause** for a temporary break. **More** holds preview, enable or disable, duplicate and Trash.
 - **Reminders** and **Alarms** show upcoming alerts in time order. Tap a checked item under **Completed** to schedule it again.
+- **Timers** runs independent countdowns. Start one with a tap or save a named timer with its own sound and rounds.
 - **Stats** puts logging choices first. Switch between **Timeline** and **By app** to see your day. Logging remains optional.
 - **Settings** includes **Permission diagnostics**, **Panels**, **Background**, **Appearance**, **Reminders and alarms** and **Trash**.
+
+### Timers
+
+Tap **1 min**, **5 min**, **10 min** or **25 min** under **Quick start**. For a custom countdown, tap **Add timer** and enter hours, minutes and seconds. The range is one second to 99 hours, 59 minutes and 59 seconds. **Save** keeps a reusable preset. **Start** saves it and begins counting down immediately.
+
+- **Repeat rounds** runs up to 99 rounds with an optional rest between them. For three 20-minute rounds with two 5-minute rests, the editor shows a total of 1 hour 10 minutes. A short chime can mark each change of stage. The selected finish alert plays after the last round.
+- **Pause**, **Resume**, **+1 min** and **Adjust time** affect the current countdown. **Reset** returns to the original duration and first round. Use **More** to duplicate a timer or move it to Trash.
+- **Show countdown notification** puts controls in the notification shade. Android 7 and newer can display a ticking countdown. Android 6 shows the end time. Hour Back needs **Alarms & reminders** access for precise background delivery on Android 12 and newer.
+- Choose a single chime or an alarm that rings until you act. Under **Advanced features**, choose a phone sound or local file, alarm fade and vibration, lock-screen behavior, an attachment, snooze limits and a stop confirmation delay. Global wake and lock-screen options also apply to timers.
+- **Stop timer** returns the timer to Saved timers. With no confirmation delay, **Repeat timer** immediately starts another session. Snoozing the final alert delays that alert once per snooze and leaves the rounds finished.
+
+Timers run independently of focus profiles. Closing the app or switching the screen off keeps the countdown running. Android may deliver very short stages late in the background, especially while the phone sleeps. Hour Back keeps the original finish time even if a stage chime is late. After a reboot, Hour Back uses the stored end time to recover the countdown when Android delivers the boot event. Force-stopping the app or revoking alarm access can interrupt delivery. Timers recovered from Trash or a settings backup wait for you to start them.
 
 ### Choose how time adds up
 
@@ -168,7 +181,7 @@ Want a reminder one hour after you actually finish something? Choose **Repeat �
 
 Open **Tools → Trash** or **Settings → Trash** to restore an item, delete it forever or empty the bin. **Change how long to keep items** adjusts the 30-day default for existing and future items. You can choose 1 to 3,650 days. If the phone is asleep when an item expires, Android may defer cleanup until it wakes.
 
-Deleted reminders, alarms, limiters, reward tasks and focus profiles go here. You can also recover cleared statistics, emergency history, removed website filters, backgrounds and alert attachments. Emptying Trash leaves original media files on your phone.
+Deleted reminders, alarms, timers, limiters, reward tasks and focus profiles go here. You can also recover cleared statistics, emergency history, removed website filters, backgrounds and alert attachments. Emptying Trash leaves original media files on your phone.
 
 To send completed items straight to Trash, edit the reminder or alarm and expand **Advanced features**. Choose **Repeats and snoozing** for a reminder or **Snooze and wake-up check** for an alarm, then enable **Move to Trash after completion**. Each completed repeat gets its own copy. Restoring a completed item creates a one-time alert at a new time. Restored limiters start disabled for review.
 
@@ -234,16 +247,32 @@ Automatic local backups keep up to three changed settings snapshots. Export a ZI
 
 ### Building from source
 
-Use a JDK, Android SDK Platform 35, Build Tools 35.0.0 and zip. Set `ANDROID_HOME`, `APK_KEYSTORE` and `APK_KEY_ALIAS` and run `./build.sh`. The signed APK goes to `build/hour-back-2.9.5.apk`. Keep the signing key private and use the same one for future releases. Minimum Android version is 6.0 (API 23). Quick Settings tiles require Android 7 or later.
+Use a JDK, Android SDK Platform 35, Build Tools 35.0.0 and zip. Set `ANDROID_HOME`, `APK_KEYSTORE` and `APK_KEY_ALIAS` and run `./build.sh`. The signed APK goes to `build/hour-back-2.10.0.apk`. Keep the signing key private and use the same one for future releases. Minimum Android version is 6.0 (API 23). Quick Settings tiles require Android 7 or later.
 
 Run the core checks in Bash with a JDK and Android SDK.
 
 ```bash
 mkdir -p build/test
 platform="$ANDROID_HOME/platforms/android-35/android.jar"
-javac -cp "$platform" -d build/test src/{Limiter,BlockNotice,ForegroundUsage,PrivateSpace,FocusPolicy,Signal,AlertSchedule,ScreenLock}.java tests/{FocusPolicyTest,LimiterTest,ForegroundUsageTest,PrivateSpaceTest,AlertScheduleTest,ScreenLockTest}.java
+javac -cp "$platform" -d build/test src/{Limiter,BlockNotice,ForegroundUsage,PrivateSpace,FocusPolicy,Signal,TimerState,AlertSchedule,ScreenLock}.java tests/{FocusPolicyTest,LimiterTest,ForegroundUsageTest,PrivateSpaceTest,AlertScheduleTest,ScreenLockTest}.java
 for test in FocusPolicyTest LimiterTest ForegroundUsageTest PrivateSpaceTest AlertScheduleTest ScreenLockTest
 do
     java -ea -cp "build/test:$platform" com.justawesome360.comingsoon.$test
+done
+```
+
+To run all suites, including timer persistence, interval and recovery tests, set `ANDROID_JSON_JAR` to a local Android JSON implementation such as `com.vaadin.external.google:android-json:0.0.20131108.vaadin1`. The SDK's JSON classes are stubs. Use Bash from the repository root.
+
+```bash
+set -e
+tools="$ANDROID_HOME/build-tools/35.0.0"
+platform="$ANDROID_HOME/platforms/android-35/android.jar"
+mkdir -p build/test/generated
+"$tools/aapt2" compile --dir res -o build/test/resources.zip
+"$tools/aapt2" link -I "$platform" --manifest AndroidManifest.xml --java build/test/generated -o build/test/resources.apk build/test/resources.zip
+javac -encoding UTF-8 -cp "$platform" -d build/test src/*.java tests/*.java build/test/generated/com/justawesome360/comingsoon/R.java
+for file in tests/*Test.java
+do
+    java -ea -cp "build/test:$ANDROID_JSON_JAR:$platform" "com.justawesome360.comingsoon.$(basename "$file" .java)"
 done
 ```

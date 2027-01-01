@@ -40,10 +40,15 @@ public final class MainActivity extends Activity {
     private static int shownTab;
 
     static boolean showing(Signal signal) {
-        return visible && shownTab == (signal.alarm ? ALARMS : REMINDERS);
+        return visible && shownTab == section(signal);
     }
 
-    private static final int STATS = 3, SETTINGS = 4;
+    private static int section(Signal signal) {
+        return signal.timer != null ? TIMERS : signal.alarm ? ALARMS : REMINDERS;
+    }
+
+    private static final int TIMERS = 3, STATS = 4, SETTINGS = 5;
+    private TimerView timers;
     private StatsView stats;
     private LinearLayout root, toolbar;
     private Backdrop.Picker picker;
@@ -55,7 +60,7 @@ public final class MainActivity extends Activity {
     private final ArrayList<AlertPanel> activePanels = new ArrayList<>();
     private int openedSignalId = -1;
     private final ArrayList<Runnable> meters = new ArrayList<>();
-    private final Button[] navigation = new Button[5];
+    private final Button[] navigation = new Button[HomeUi.TABS.length];
     private BlockEndOptions endEditor;
     private boolean[] expanded = new boolean[navigation.length];
 
@@ -67,6 +72,7 @@ public final class MainActivity extends Activity {
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
+            Timers.checkDue(MainActivity.this, store);
             if (!renderedState.equals(stateKey())) {
                 render();
             } else {
@@ -92,8 +98,10 @@ public final class MainActivity extends Activity {
         SettingsExtras.init(this);
         store = Store.get(this);
         stats = new StatsView(this, this::render);
+        timers = new TimerView(this, this::render);
         tab = state == null ? LIMITERS : state.getInt("tab", LIMITERS);
-        if (state != null && state.getBooleanArray("expanded") != null) expanded = state.getBooleanArray("expanded");
+        if (state != null && state.getBooleanArray("expanded") != null)
+            expanded = java.util.Arrays.copyOf(state.getBooleanArray("expanded"), navigation.length);
         openSignal(getIntent());
 
         picker = new Backdrop.Picker(this);
@@ -134,7 +142,7 @@ public final class MainActivity extends Activity {
             HomeUi.tab(navigation[i], i, i == tab);
             // A large system font or imported typeface can need more room.
             int labelWidth = (int)Math.ceil(navigation[i].getPaint().measureText(HomeUi.TABS[i]) * 1.08f);
-            int width = Math.max(Ui.dp(this,54), labelWidth + Ui.dp(this,6));
+            int width = Math.max(Ui.dp(this,48), labelWidth + Ui.dp(this,4));
             nav.addView(navigation[i], new LinearLayout.LayoutParams(width,-2,1));
         }
         android.widget.HorizontalScrollView bottom = new android.widget.HorizontalScrollView(this);
@@ -219,7 +227,7 @@ public final class MainActivity extends Activity {
             }
         }
         if (signal != null) {
-            tab = signal.alarm ? ALARMS : REMINDERS;
+            tab = section(signal);
             openedSignalId = signal.id;
         }
         intent.removeExtra(Alerts.ID);
@@ -300,8 +308,13 @@ public final class MainActivity extends Activity {
             state.append(Alerts.exactAllowed(this)).append(Alerts.notificationsAllowed(this))
                 .append(Settings.canDrawOverlays(this));
             for (Signal signal : store.signals.values()) {
-                if (signal.alarm == (tab == ALARMS)) {
+                if (section(signal) == tab) {
                     state.append('|').append(signal.id).append(':').append(signal.state).append(signal.quiet);
+                    if (signal.timer != null) {
+                        TimerState t = signal.timer;
+                        state.append(':').append(t.running).append(t.paused).append(t.resting)
+                            .append(t.round).append(':').append(t.elapsedEnd).append(':').append(t.span);
+                    }
                 }
             }
         }
@@ -331,10 +344,12 @@ public final class MainActivity extends Activity {
         if (tab == LIMITERS) {
             empty = store.limiters.isEmpty();
             create = () -> { if (allowChanges()) editLimiter(null); };
+        } else if (tab == TIMERS) {
+            create = () -> { if (allowChanges()) TimerEditor.show(this, null, this::render); };
         } else if (tab == REMINDERS || tab == ALARMS) {
             boolean alarm = tab == ALARMS;
             empty = true;
-            for (Signal item : store.signals.values()) if (item.alarm == alarm) { empty = false; break; }
+            for (Signal item : store.signals.values()) if (section(item) == tab) { empty = false; break; }
             if (empty) for (TrashBin.Entry e : store.completed.entries.values()) {
                 if (e.item.optBoolean("alarm") == alarm) { empty = false; break; }
             }
@@ -387,6 +402,8 @@ public final class MainActivity extends Activity {
             stats.render(content);
         } else if (tab == LIMITERS) {
             renderLimiters();
+        } else if (tab == TIMERS) {
+            timers.render(content, openedSignalId, meters, activePanels);
         } else {
             renderSignals(tab == ALARMS);
         }
@@ -505,7 +522,7 @@ public final class MainActivity extends Activity {
         Ui.add(focus, changeButton("Change unlock requirement", () -> Emergency.configure(this)), 6);
         SettingsExtras.add(this, index);
         index.endAdvanced();
-        SettingsExtras.about(this, index.group(R.drawable.hb_info, "Hour Back 2.9.5",
+        SettingsExtras.about(this, index.group(R.drawable.hb_info, "Hour Back 2.10.0",
             "What’s new and updates", "about version GitHub release changelog"));
         index.finish();
     }
@@ -1025,8 +1042,9 @@ public final class MainActivity extends Activity {
         }
         // Show the alert the user opened first, even when other alerts are due.
         Signal opened = store.signals.get(openedSignalId);
-        ArrayList<Signal> order = new ArrayList<>(store.signals.values());
-        if (opened != null && opened.state != Signal.WAITING && opened.alarm == alarms) {
+        ArrayList<Signal> order = new ArrayList<>();
+        for (Signal item : store.signals.values()) if (item.timer == null) order.add(item);
+        if (opened != null && opened.timer == null && opened.state != Signal.WAITING && opened.alarm == alarms) {
             order.remove(opened);
             order.add(0, opened);
         }
@@ -1349,7 +1367,7 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private void requestExact() {
+    void requestExact() {
         if (Build.VERSION.SDK_INT >= 31) {
             toast("Allow Hour Back to set alarms and reminders.");
             startActivity(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, packageUri()));

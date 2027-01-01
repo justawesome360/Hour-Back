@@ -49,13 +49,22 @@ public final class AlertService extends Service {
     private ToneGenerator alarmTone;
     private ToneGenerator tone;
     private int chimeId;
+    private long cueEnd;
     private int foregroundTypes;
     private boolean foreground;
     private Signal playing;
     private Vibrator vibrator;
 
     static void start(Context context, int chimeId) {
-        Intent intent = new Intent(context, AlertService.class).putExtra(CHIME, chimeId);
+        start(context, chimeId, 0);
+    }
+
+    static void cue(Context context, Signal s) {
+        start(context, s.id, s.timer.elapsedEnd);
+    }
+
+    private static void start(Context context, int chimeId, long end) {
+        Intent intent = new Intent(context, AlertService.class).putExtra(CHIME, chimeId).putExtra("cueEnd", end);
         try {
             if (Build.VERSION.SDK_INT >= 26) {
                 context.startForegroundService(intent);
@@ -109,9 +118,11 @@ public final class AlertService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         int requested = intent == null ? 0 : intent.getIntExtra(CHIME, 0);
         Signal chime = store.signals.get(requested);
-        if (chime != null && chime.state == Signal.FIRED && !chime.quiet) {
+        long end = intent == null ? 0 : intent.getLongExtra("cueEnd", 0);
+        if (canPlay(chime, end)) {
             stopChime();
             chimeId = requested;
+            cueEnd = end;
         }
         // A foreground-service start requires this call even if the alert was handled in the meantime.
         promote(ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
@@ -133,6 +144,12 @@ public final class AlertService extends Service {
         foregroundTypes = types;
     }
 
+    private static boolean canPlay(Signal signal, long end) {
+        if (signal == null || signal.quiet) return false;
+        if (end == 0) return signal.state == Signal.FIRED;
+        return signal.timer != null && signal.timer.running && signal.timer.cue && signal.timer.elapsedEnd == end;
+    }
+
     private void refresh() {
         handler.removeCallbacks(update);
         Signal ringing = null;
@@ -146,7 +163,7 @@ public final class AlertService extends Service {
         }
         boolean ring = ringing != null;
         Signal chime = store.signals.get(chimeId);
-        if (chime == null || chime.quiet || chime.state != Signal.FIRED || ring) {
+        if (!canPlay(chime, cueEnd) || ring) {
             stopChime();
         }
         boolean keepPopup = popup != null && android.provider.Settings.canDrawOverlays(this);
@@ -166,7 +183,7 @@ public final class AlertService extends Service {
         if (alarmPlayer != null) alarmPlayer.update();
         if (chimePlayer != null) chimePlayer.update();
         if (chimeId != 0 && tone == null && chimePlayer == null) {
-            if (chime.sound.isEmpty()) fallbackChime();
+            if (cueEnd != 0 || chime.sound.isEmpty()) fallbackChime();
             else chimePlayer = new AlertPlayer(this, handler, chime, false, finishChime, this::fallbackChime);
         }
         boolean canShow = keepPopup && !AlertSetupActivity.busy() && !EmergencyActivity.visible && !AlertActivity.visible
@@ -249,6 +266,7 @@ public final class AlertService extends Service {
     private void stopChime() {
         handler.removeCallbacks(finishChime);
         chimeId = 0;
+        cueEnd = 0;
         if (chimePlayer != null) {
             chimePlayer.close();
             chimePlayer = null;

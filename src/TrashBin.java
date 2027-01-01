@@ -35,7 +35,7 @@ final class TrashBin {
 
         String label() {
             switch (kind) {
-                case ALERT: return item.optBoolean("alarm") ? "Alarm" : "Reminder";
+                case ALERT: return item.has("timer") ? "Timer" : item.optBoolean("alarm") ? "Alarm" : "Reminder";
                 case COMPLETED: return item.optBoolean("alarm") ? "Completed alarm" : "Completed reminder";
                 case LIMITER: return "Time limiter";
                 case PROFILE: return "Focus profile";
@@ -59,6 +59,11 @@ final class TrashBin {
 
         Signal restoreAlert() {
             Signal s = Signal.fromJson(item);
+            if (s.timer != null) {
+                s.resetOccurrence();
+                s.timer.reset();
+                s.dueAt = s.anchor = 0;
+            }
             if (COMPLETED.equals(kind)) {
                 s.resetOccurrence();
                 s.occurrence = s.repeat = s.randomMinutes = 0;

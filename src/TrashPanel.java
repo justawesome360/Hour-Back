@@ -80,7 +80,7 @@ final class TrashPanel {
 
     static void restore(MainActivity activity, Entry e, boolean undo, Runnable onSuccess) {
         Store store = Store.get(activity);
-        if (e.alert()) {
+        if (e.alert() && !e.item.has("timer")) {
             Signal s = e.restoreAlert();
             if (COMPLETED.equals(e.kind) || s.repeat == 0 && s.dueAt <= System.currentTimeMillis() && !s.conditional()) {
                 LinearLayout box = Ui.column(activity);

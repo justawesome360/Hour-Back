@@ -204,7 +204,7 @@ final class Trash {
                     s.resetOccurrence();
                     s.dueAt = s.anchor = now + delayMinutes * Limiter.MINUTE;
                     s.occurrence = 0;
-                } else if (s.dueAt <= now && !s.conditional() && !AlertSchedule.next(s, now, false)) {
+                } else if (s.timer == null && s.dueAt <= now && !s.conditional() && !AlertSchedule.next(s, now, false)) {
                     return fail(store, "Choose a new time in Trash.");
                 }
                 if (!Alerts.schedule(c, s)) return fail(store, "Allow exact alarms, then restore again.");

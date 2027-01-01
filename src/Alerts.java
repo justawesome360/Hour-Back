@@ -124,6 +124,10 @@ final class Alerts {
     }
 
     static boolean schedule(Context context, Signal signal) {
+        if (signal.timer != null && !signal.timer.running) {
+            cancel(context, signal);
+            return true;
+        }
         if (!Profiles.includes(context, signal) || (signal.scheduled() && signal.conditional())
             || (!signal.scheduled() && signal.retryAt == 0)) {
             cancel(context, signal);
@@ -138,6 +142,7 @@ final class Alerts {
         try {
             if (signal.alarm) {
                 manager.setAlarmClock(new AlarmManager.AlarmClockInfo(due, open(context, signal.id)), trigger);
+                if (signal.timer != null) Timers.checkShortInterval(context, signal);
             } else {
                 manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, due, trigger);
             }
@@ -149,13 +154,25 @@ final class Alerts {
     }
 
     static void restore(Context context) {
-        for (Signal signal : Store.get(context).signals.values()) {
-            schedule(context, signal);
-        }
+        restore(context, false);
     }
 
-    private static void cancel(Context context, Signal signal) {
+    static void restore(Context context, boolean reboot) {
+        boolean save = false;
+        for (Signal signal : Store.get(context).signals.values()) {
+            if (signal.timer == null) schedule(context, signal);
+            else save |= Timers.restore(context, signal, reboot);
+        }
+        if (save) Store.get(context).saveSignals();
+    }
+
+    static void cancel(Context context, Signal signal) {
         context.getSystemService(AlarmManager.class).cancel(action(context, signal.id, DUE));
+    }
+
+    static void clear(Context context, Signal signal) {
+        manager(context).cancel(NOTIFICATION_TAG, signal.id);
+        if (signal.timer != null) TimerNotice.cancel(context, signal.id);
     }
 
     static void onApp(Context context, String pkg, long elapsedMillis, boolean entering) {
@@ -177,6 +194,10 @@ final class Alerts {
     }
 
     static void due(Context context, Signal signal) {
+        if (signal.timer != null) {
+            Timers.due(context, signal);
+            return;
+        }
         if (!Profiles.includes(context, signal)) return;
         long now = System.currentTimeMillis();
         if (signal.scheduled()) {
@@ -200,6 +221,10 @@ final class Alerts {
     }
 
     private static void deliver(Context context, Signal signal) {
+        deliver(context, signal, false);
+    }
+
+    static void deliver(Context context, Signal signal, boolean notificationOnly) {
         signal.fire();
         if (signal.retryMinutes > 0 && !signal.ringing()) {
             signal.retryAt = System.currentTimeMillis() + signal.retryMinutes * Limiter.MINUTE;
@@ -212,7 +237,8 @@ final class Alerts {
         // A repeated notification should be visible again even if the first was dismissed.
         manager(context).cancel(NOTIFICATION_TAG, signal.id);
         if (!signal.escalating || signal.stage > 0) onDue(context, signal);
-        AlertService.start(context, signal.ringing() ? 0 : signal.id);
+        if (notificationOnly) publish(context);
+        else AlertService.start(context, signal.ringing() ? 0 : signal.id);
     }
 
     static int test(Context context, Signal source) {
@@ -236,6 +262,10 @@ final class Alerts {
         long now = System.currentTimeMillis();
         if (store.signals.get(signal.id) != signal || !signal.canComplete(now)) return;
         if (!signal.test) Stats.event(context, "completed", signal);
+        if (signal.timer != null) {
+            Timers.reset(context, signal);
+            return;
+        }
         for (Signal child : store.signals.values()) {
             if (child.dependency != signal.id) continue;
             child.dependency = 0;
@@ -301,7 +331,7 @@ final class Alerts {
             Trash.releaseUnused(store, Trash.read(store),
                 new java.util.HashSet<>(java.util.Arrays.asList(signal.sound, signal.media)));
         }
-        manager(context).cancel(NOTIFICATION_TAG, signal.id);
+        clear(context, signal);
         changed(context);
     }
 
@@ -323,8 +353,14 @@ final class Alerts {
         int previousState = signal.state;
         boolean previousQuiet = signal.quiet;
         long previousConfirmation = signal.confirmAt;
+        TimerState previous = signal.timer;
+        if (previous != null) {
+            signal.timer = previous.copy();
+            signal.timer.snooze(dueAt - requestedAt, requestedAt, android.os.SystemClock.elapsedRealtime(), Timers.boot(context));
+        }
         signal.snoozeUntil(dueAt);
         if (!schedule(context, signal)) {
+            signal.timer = previous;
             signal.scanned = previousScan;
             signal.snoozes--;
             signal.retryAt = previousRetry;
@@ -338,6 +374,7 @@ final class Alerts {
         if (!signal.test) Stats.snoozed(context, signal, dueAt - requestedAt);
         Store.get(context).saveSignals();
         manager(context).cancel(NOTIFICATION_TAG, signal.id);
+        if (signal.timer != null) TimerNotice.update(context, signal);
         changed(context);
         return true;
     }
@@ -402,7 +439,7 @@ final class Alerts {
 
     private static void post(Context context, Signal signal, boolean launch) {
         String message = signal.state == Signal.CONFIRMING ? "Open Hour Back to confirm"
-            : signal.alarm ? "Alarm" : "Reminder";
+            : signal.timer != null ? "Timer finished" : signal.alarm ? "Alarm" : "Reminder";
         if (!signal.media.isEmpty()) message += " · Tap to view attachment";
         boolean lockScreen = lockScreenEnabled(Store.get(context), signal);
         PendingIntent open = lockScreen ? lockControls(context, signal.id) : open(context, signal.id);
@@ -420,7 +457,7 @@ final class Alerts {
         if (signal.state == Signal.CONFIRMING || !signal.ready() || signal.challenge != 0) {
             alert.addAction(new Notification.Action.Builder(null, "Review", open).build());
         } else {
-            alert.addAction(new Notification.Action.Builder(null, "Completed",
+            alert.addAction(new Notification.Action.Builder(null, signal.timer != null ? "Stop" : "Completed",
                 action(context, signal.id, COMPLETE)).build());
         }
         if (launch) {
@@ -439,7 +476,7 @@ final class Alerts {
     static Notification serviceNotification(Context context) {
         channels(context);
         return builder(context, PLAYBACK_CHANNEL).setSmallIcon(R.drawable.ic_hour_back)
-            .setContentTitle("Hour Back").setContentText("Open active alarms and reminders")
+            .setContentTitle("Hour Back").setContentText("Open active alerts")
             .setContentIntent(open(context, 0)).setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE).build();
     }
@@ -460,14 +497,14 @@ final class Alerts {
         }
     }
 
-    private static Notification.Builder builder(Context context, String channel) {
+    static Notification.Builder builder(Context context, String channel) {
         if (Build.VERSION.SDK_INT >= 26) {
             return new Notification.Builder(context, channel);
         }
         return new Notification.Builder(context);
     }
 
-    private static PendingIntent open(Context context, int id) {
+    static PendingIntent open(Context context, int id) {
         Intent intent = new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP
             | Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(ID, id);
         return PendingIntent.getActivity(context, id, intent, ACTION_FLAGS);

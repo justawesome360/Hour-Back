@@ -28,8 +28,8 @@ final class AlertPanel {
         this.store = Store.get(context);
         this.signal = signal;
         view = Ui.card(context);
-        TextView type = Ui.label(context, signal.alarm ? "Alarm" : "Reminder", 15, Ui.MINT, true);
-        Ui.leading(type, signal.alarm ? R.drawable.hb_alarm : R.drawable.hb_bell, Ui.MINT);
+        TextView type = Ui.label(context, signal.timer != null ? "Timer finished" : signal.alarm ? "Alarm" : "Reminder", 15, Ui.MINT, true);
+        Ui.leading(type, signal.timer != null ? R.drawable.hb_timer : signal.alarm ? R.drawable.hb_alarm : R.drawable.hb_bell, Ui.MINT);
         Ui.add(view, type, 0);
         Ui.add(view, Ui.label(context, signal.title, 23, Ui.TEXT, true), 4);
         status = Ui.label(context, "", 15, Ui.MUTED, false);
@@ -92,13 +92,22 @@ final class AlertPanel {
                     return;
                 }
                 signal.startCompletion(now);
-                store.saveSignals();
-                Alerts.changed(context);
+                if (signal.timer != null && signal.confirmSeconds == 0) {
+                    Alerts.complete(context, signal);
+                } else {
+                    store.saveSignals();
+                    Alerts.changed(context);
+                }
             }
             update();
             onAction.run();
         });
         Ui.add(view, complete, 8);
+        if (signal.timer != null && signal.confirmSeconds == 0) {
+            Ui.add(view, Ui.button(context, "Repeat timer", () -> {
+                if (Timers.repeat(context, signal)) onAction.run();
+            }), 4);
+        }
         cancel = Ui.button(context, "Cancel", () -> {
             signal.cancelCompletion();
             Alerts.schedule(context, signal);
@@ -149,7 +158,8 @@ final class AlertPanel {
         }
         snooze.setVisibility(visible);
         cancel.setVisibility(confirming ? android.view.View.VISIBLE : android.view.View.GONE);
-        complete.setText(confirming ? "Yes, complete" : "Completed");
+        complete.setText(signal.timer != null ? confirming ? "Yes, stop" : "Stop timer"
+            : confirming ? "Yes, complete" : "Completed");
         complete.setEnabled(!confirming || signal.canComplete(now));
     }
 }

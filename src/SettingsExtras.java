@@ -51,7 +51,9 @@ final class SettingsExtras {
     static void about(MainActivity activity, LinearLayout parent) {
         LinearLayout about = parent;
         Ui.add(about, Ui.button(activity, "What’s new", () -> {
-            String notes = "2.9.5\nChoose panel and text colors in Settings → Panels. Add a text outline, " +
+            String notes = "2.10.0\nOpen Timers to run multiple countdowns, save presets and alternate work and rest rounds. " +
+                "Pause, resume or add a minute from the notification. Choose a chime, alarm, popup or lock-screen alert.\n\n" +
+                "2.9.5\nChoose panel and text colors in Settings → Panels. Add a text outline, " +
                 "adjust its width or let Hour Back pick contrasting colors.\n\n" +
                 "2.9.4\nOpen Settings → Panels to add a solid backing or blur the photo behind your text. " +
                 "Preview changes without dimming the whole background.\n\n" +

@@ -17,10 +17,10 @@ import android.widget.TextView;
 
 /** Shared navigation, section headers and empty states. */
 final class HomeUi {
-    static final String[] TABS = {"Limiters", "Reminders", "Alarms", "Stats", "Settings"};
+    static final String[] TABS = {"Limiters", "Reminders", "Alarms", "Timers", "Stats", "Settings"};
     private static final int[] ICONS = {R.drawable.hb_limits, R.drawable.hb_bell, R.drawable.hb_alarm,
-        R.drawable.hb_stats, R.drawable.hb_settings};
-    private static final String[] CREATE = {"Add limiter", "Add reminder", "Add alarm"};
+        R.drawable.hb_timer, R.drawable.hb_stats, R.drawable.hb_settings};
+    private static final String[] CREATE = {"Add limiter", "Add reminder", "Add alarm", "Add timer"};
 
     private HomeUi() {}
 
@@ -72,14 +72,14 @@ final class HomeUi {
         b.setSelected(active);
         b.setBackground(Ui.touch(c, 0, 18));
         b.setTextColor(tint);
-        Ui.textStyle(b, 12, active);
+        Ui.textStyle(b, c.getResources().getConfiguration().screenWidthDp < 390 ? 11 : 12, active);
         b.setSingleLine();
         b.setEllipsize(TextUtils.TruncateAt.END);
         b.setContentDescription(TABS[index]);
         b.setText(TABS[index]);
         b.setCompoundDrawablePadding(Ui.dp(c, 3));
         Ui.pad(b, 0, 4);
-        int w = Ui.dp(c, 50), h = Ui.dp(c, 30), side = Ui.dp(c, 21);
+        int w = Ui.dp(c, 44), h = Ui.dp(c, 30), side = Ui.dp(c, 21);
         LayerDrawable icon = new LayerDrawable(new Drawable[]{
             Ui.background(c, active ? Ui.mix(Ui.CARD, Ui.MINT, 16) : 0, 16),
             Ui.icon(c, ICONS[index], tint, 21)});

@@ -20,6 +20,7 @@ final class Profiles {
         return null;
     }
     static boolean includes(Context c, Signal s){
+        if(s.timer!=null)return true;
         String id=String.valueOf(s.id);
         JSONArray items=list(c);
         boolean managed=false;
@@ -134,7 +135,7 @@ final class Profiles {
         EditText cycles=Forms.field(v.box,"Rounds",x.optString("cycles","4"),true);
         Map<String,String> limits=new LinkedHashMap<>(),signals=new LinkedHashMap<>();
         for(Limiter r:Store.get(a).limiters.values())limits.put(r.id,r.title+(r.enabled?"":" (disabled)"));
-        for(Signal s:Store.get(a).signals.values())signals.put(""+s.id,(s.alarm?"Alarm · ":"Reminder · ")+s.title);
+        for(Signal s:Store.get(a).signals.values())if(s.timer==null)signals.put(""+s.id,(s.alarm?"Alarm · ":"Reminder · ")+s.title);
         Set<String> ls=Panel.set(x.optJSONArray("limits")),ss=Panel.set(x.optJSONArray("signals"));
         v.choose("Block enabled limiters",limits,ls);
         v.choose("Alarms and reminders",signals,ss);

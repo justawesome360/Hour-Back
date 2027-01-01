@@ -146,7 +146,11 @@ final class BackupData {
             require(s.challenge != Signal.TYPE && s.challenge != Signal.QR || !s.answer.trim().isEmpty());
             require(s.dependency >= 0 && s.dependency != s.id);
             s.resetOccurrence();
-            if (importing && s.dueAt <= now && !s.conditional() && !AlertSchedule.next(s, now, false)) continue;
+            if (s.timer != null) {
+                // A backup carries the recipe, never a running deadline from another phone.
+                s.timer.reset();
+                s.dueAt = s.anchor = 0;
+            } else if (importing && s.dueAt <= now && !s.conditional() && !AlertSchedule.next(s, now, false)) continue;
             alerts.put(s.toJson());
             nextId = Math.max(nextId, s.id + 1);
         }

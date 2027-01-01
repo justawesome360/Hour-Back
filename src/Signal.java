@@ -15,6 +15,7 @@ final class Signal {
     int id;
     String title = "";
     boolean alarm;
+    TimerState timer;
     long dueAt;
     boolean notification = true;
     boolean popup;
@@ -165,7 +166,8 @@ final class Signal {
             .put("media", media).put("media_type", mediaType)
             .put("media_loop", mediaLoop).put("video_audio", videoAudio)
             .put("followup", followup).put("challenge", challenge).put("answer", answer)
-            .put("early", early).put("test", test);
+            .put("early", early).put("test", test)
+            .put("timer", timer == null ? null : timer.toJson());
     }
 
     private static int number(JSONObject item, String key, int fallback, int min, int max) {
@@ -230,6 +232,23 @@ final class Signal {
         s.answer = item.optString("answer");
         s.early = s.state == CONFIRMING && item.optBoolean("early");
         s.test = item.optBoolean("test");
+        if (item.has("timer")) {
+            s.timer = TimerState.fromJson(item.optJSONObject("timer"));
+            s.alarm = true;
+            s.repeat = s.occurrence = s.randomMinutes = s.retryMinutes = s.stage = s.challenge = 0;
+            s.dependency = s.usageMinutes = 0;
+            s.retryAt = s.usageMillis = 0;
+            s.weekend = s.holiday = s.holidays = s.app = s.checklist = s.answer = "";
+            s.checked.clear();
+            s.escalating = s.early = s.test = s.followup = s.trashOnComplete = s.afterCompletion = false;
+            // Never reinterpret a damaged countdown as an overdue calendar alarm.
+            if (s.timer == null || (s.state != WAITING && (s.timer.running || s.timer.paused))) {
+                if (s.timer == null) s.timer = new TimerState(60000, 1, 0);
+                s.timer.reset();
+                s.resetOccurrence();
+            }
+            if (s.state == WAITING) s.dueAt = s.timer.deadline;
+        }
         return s;
     }
 
