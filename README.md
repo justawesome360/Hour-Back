@@ -51,7 +51,7 @@ To download the latest version, do NOT download the source code. Unless you wann
 
 # Other:
 
-### Getting started with 2.10.4
+### Getting started with 2.11.0
 
 Open the signed APK linked at the top of the [latest release](https://github.com/justawesome360/Hour-Back/releases/latest). Tap **Update** on an existing installation. Your old limiters, alarms and reminders carry over. No account or Internet permission is required. The update button opens GitHub in your browser.
 
@@ -61,21 +61,29 @@ The six main tabs are at the bottom. **Unlock** at the top opens the emergency c
 
 - **Limiters** shows remaining time, each break length and the alert choice. Tap **Edit** to change a rule or **Pause** for a temporary break. **More** holds preview, enable or disable, duplicate and Trash.
 - **Reminders** and **Alarms** show upcoming alerts in time order. Tap a checked item under **Completed** to schedule it again.
-- **Timers** runs independent countdowns. Start one with a tap or save a named timer with its own sound and rounds.
+- **Timers** has quick countdowns, custom routines, a full-screen countdown and a stopwatch with lap times.
 - **Stats** puts logging choices first. Switch between **Timeline** and **By app** to see your day. Logging remains optional.
 - **Settings** includes **Permission diagnostics**, **Panels**, **Background**, **Appearance**, **Reminders and alarms** and **Trash**.
 
 ### Timers
 
-Tap **1 min**, **5 min**, **10 min** or **25 min** under **Quick start**. For a custom countdown, tap **Add timer** and enter hours, minutes and seconds. The range is one second to 99 hours, 59 minutes and 59 seconds. **Save** keeps a reusable preset. **Start** saves it and begins counting down immediately.
+Tap a time under **Quick start** to start a countdown. The four buttons start at 1, 5, 10 and 25 minutes. Use **Customize** to change any of them. For a saved countdown, tap **Add timer** and enter a name and a time from one second to 99 hours, 59 minutes and 59 seconds. **Save** keeps it for later. **Start** saves it and begins counting down immediately.
 
-- **Repeat rounds** runs up to 99 rounds with an optional rest between them. For three 20-minute rounds with two 5-minute rests, the editor shows a total of 1 hour 10 minutes. A short chime can mark each change of stage. The selected finish alert plays after the last round.
-- **Pause**, **Resume**, **+1 min** and **Adjust time** affect the current countdown. **Reset** returns to the original duration and first round. Use **More** to duplicate a timer or move it to Trash.
-- **Show countdown notification** puts controls in the notification shade. Android 7 and newer can display a ticking countdown. Android 6 shows the end time. Hour Back needs **Alarms & reminders** access for precise background delivery on Android 12 and newer.
+**Try a seven-minute workout.** Choose **Add timer → Use custom stages**. The starter routine gives you a one-minute warm-up, five minutes of work and a one-minute cool-down. Tap a stage to change its name or length, use the arrows to reorder it, or add a break with **Add stage**. A routine can have up to 32 stages.
+
+- **Repeat rounds** repeats the whole routine up to 99 times. For a single countdown, you can add a rest between rounds. The editor shows the total time. A short chime can mark each stage change.
+- **Focus display** fills the screen with the countdown. See what comes next and how much time is left overall. **Keep screen on while running** keeps the display awake while you watch. Closing the display leaves your timer running.
+- **Pause**, **Resume**, **+1 min** and **Adjust time** affect the current stage. **Skip** moves to the next stage, even while paused. **Reset** returns to the original duration and first round.
+- **More** lets you pin a favorite, duplicate a timer, restart from the beginning or move a timer to Trash. When several timers are active, **Manage** lets you pause or resume them together.
+- **Show countdown notification** puts controls in the notification shade, including **Skip** when another stage follows. Android 7 and newer can display a ticking countdown. Android 6 shows the end time. Hour Back needs **Alarms & reminders** access for precise background delivery on Android 12 and newer.
 - Choose a single chime or an alarm that rings until you act. Under **Advanced features**, choose a phone sound or local file, alarm fade and vibration, lock-screen behavior, an attachment, snooze limits and a stop confirmation delay. Global wake and lock-screen options also apply to timers.
 - **Stop timer** returns the timer to Saved timers. With no confirmation delay, **Repeat timer** immediately starts another session. Snoozing the final alert delays that alert once per snooze and leaves the rounds finished.
 
 Timers run independently of focus profiles. Closing the app or switching the screen off keeps the countdown running. Android may deliver very short stages late in the background, especially while the phone sleeps. Hour Back keeps the original finish time even if a stage chime is late. After a reboot, Hour Back uses the stored end time to recover the countdown when Android delivers the boot event. Force-stopping the app or revoking alarm access can interrupt delivery. Timers recovered from Trash or a settings backup wait for you to start them.
+
+### Stopwatch
+
+Open **Timers → Stopwatch** and tap **Start**. Tap **Lap** to record a split. Compare up to 1,000 laps, including the fastest, slowest and average lap. **Copy** or **Share** exports the results. Closing the stopwatch leaves it running, even with the screen off. After a detected reboot, it estimates elapsed time from the phone clock. The current session and lap history stay on your device and are excluded from settings backups.
 
 ### Choose how time adds up
 
@@ -260,7 +268,7 @@ Automatic local backups keep up to three changed settings snapshots. Export a ZI
 
 ### Building from source
 
-Use a JDK, Android SDK Platform 35, Build Tools 35.0.0 and zip. Set `ANDROID_HOME`, `APK_KEYSTORE` and `APK_KEY_ALIAS` and run `./build.sh`. The signed APK goes to `build/hour-back-2.10.4.apk`. Keep the signing key private and use the same one for future releases. Minimum Android version is 6.0 (API 23). Quick Settings tiles require Android 7 or later.
+Use a JDK, Android SDK Platform 35, Build Tools 35.0.0 and zip. Set `ANDROID_HOME`, `APK_KEYSTORE` and `APK_KEY_ALIAS` and run `./build.sh`. The signed APK goes to `build/hour-back-2.11.0.apk`. Keep the signing key private and use the same one for future releases. Minimum Android version is 6.0 (API 23). Quick Settings tiles require Android 7 or later.
 
 Run the core checks in Bash with a JDK and Android SDK.
 

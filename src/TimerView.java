@@ -15,7 +15,9 @@ import android.widget.TextView;
 import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /** A live view of saved countdowns. Only the visible digits and rings tick. */
 final class TimerView {
@@ -23,6 +25,8 @@ final class TimerView {
     private final Runnable refresh;
     private final Store store;
     private TrashBin.Entry deleted;
+    private StopwatchView stopwatch;
+    private Set<Signal> finished = new HashSet<>();
 
     TimerView(MainActivity a, Runnable refresh) {
         this.a = a;
@@ -30,16 +34,34 @@ final class TimerView {
         store = Store.get(a);
     }
 
+    // While this tab is visible Android can deliver a finish alert inline.
+    // Bring new alarms into view without stopping a concurrent stopwatch.
+    void revealFinished() {
+        Set<Signal> current = new HashSet<>();
+        Signal first = null;
+        for (Signal s : store.signals.values()) {
+            if (s.timer == null || s.state == Signal.WAITING) continue;
+            current.add(s);
+            if (first == null && !finished.contains(s)) first = s;
+        }
+        finished = current;
+        if (first != null) {
+            if (stopwatch != null) stopwatch.close();
+            a.revealTimer(first);
+        }
+    }
+
     void render(LinearLayout content, int opened, List<Runnable> meters, List<AlertPanel> alerts) {
         List<Signal> active = new ArrayList<>(), saved = new ArrayList<>(), fired = new ArrayList<>();
+        List<Signal> pinned = new ArrayList<>();
         for (Signal s : store.signals.values()) {
             if (s.timer == null) continue;
             if (s.state != Signal.WAITING) fired.add(s);
-            else if (Timers.ready(s)) saved.add(s);
+            else if (Timers.ready(s)) (s.timerPinned ? pinned : saved).add(s);
             else active.add(s);
         }
         // Keep the card under the user's finger when pausing and resuming.
-        for (List<Signal> group : java.util.Arrays.asList(fired, active, saved)) {
+        for (List<Signal> group : java.util.Arrays.asList(fired, active, pinned, saved)) {
             Signal selected = store.signals.get(opened);
             if (group.remove(selected)) group.add(0, selected);
         }
@@ -60,32 +82,69 @@ final class TimerView {
             Ui.add(content, Ui.button(a, "Undo delete · " + undo.title, () ->
                 TrashPanel.restore(a, undo, true, () -> { deleted = null; refresh.run(); })), 6);
         }
+        LinearLayout tools = Ui.row(a);
+        Button watch = Ui.button(a, StopwatchView.summary(a), () ->
+            stopwatch = StopwatchView.show(a, () -> { stopwatch = null; refresh.run(); }));
+        Ui.leading(watch, R.drawable.hb_timer, Ui.MINT);
+        Ui.share(tools, watch, 0);
+        if (active.size() > 1) {
+            Ui.share(tools, Ui.button(a, "Manage " + active.size() + " timers", () -> groupControls(active)), 6);
+        }
+        Ui.add(content, tools, 6);
         for (Signal s : active) card(content, s, meters);
-        quickStart(content, active.isEmpty() && saved.isEmpty() && fired.isEmpty());
+        quickStart(content, active.isEmpty() && saved.isEmpty() && pinned.isEmpty() && fired.isEmpty());
+        if (!pinned.isEmpty()) Ui.add(content, Ui.heading(a, "Pinned"), 16);
+        for (Signal s : pinned) card(content, s, meters);
         if (!saved.isEmpty()) Ui.add(content, Ui.heading(a, "Saved timers"), 16);
         for (Signal s : saved) card(content, s, meters);
     }
 
+    private void groupControls(List<Signal> active) {
+        Panel panel = new Panel(a, "Active timers");
+        List<Signal> running = new ArrayList<>(), paused = new ArrayList<>();
+        for (Signal s : active) (s.timer.running ? running : paused).add(s);
+        if (!running.isEmpty()) panel.button("Pause running timers (" + running.size() + ")", () -> {
+            panel.close();
+            for (Signal s : running) Timers.pause(a, s);
+            refresh.run();
+        });
+        if (!paused.isEmpty()) panel.button("Resume paused timers (" + paused.size() + ")", () -> {
+            panel.close();
+            for (Signal s : paused) {
+                if (!s.timer.paused) continue;
+                Timers.start(a, s);
+                if (s.timer.paused) break; // One permission prompt at a time.
+            }
+            refresh.run();
+        });
+        panel.heading("Open focus display");
+        for (Signal s : active) panel.button(s.title, () -> {
+            panel.close();
+            TimerFocus.show(a, s, refresh);
+        });
+        panel.open();
+    }
+
     private void quickStart(LinearLayout content, boolean empty) {
         LinearLayout card = Ui.card(a);
+        LinearLayout header = Ui.row(a);
         TextView label = Ui.heading(a, "Quick start");
-        Ui.leading(label, R.drawable.hb_timer, Ui.MINT);
-        Ui.add(card, label, 0);
+        Ui.share(header, label, 0);
+        Button edit = Ui.button(a, "Customize", () -> TimerQuick.edit(a, refresh));
+        edit.setEnabled(!store.allLocked());
+        header.addView(edit);
+        Ui.add(card, header, 0);
         if (empty) Ui.add(card, Ui.note(a, "Tap a time to start a countdown. You can run several at once."), 5);
-        LinearLayout row = Ui.row(a);
-        for (int minutes : new int[]{1, 5, 10, 25}) {
-            Button b = Ui.button(a, minutes + " min", () -> { Timers.quick(a, minutes); refresh.run(); });
-            Ui.pad(b, 3, 7);
-            b.setEnabled(!store.allLocked());
-            Ui.share(row, b, minutes == 1 ? 0 : 5);
-        }
-        Ui.add(card, row, 9);
+        TimerQuick.buttons(card, !store.allLocked(), seconds -> {
+            Timers.quickSeconds(a, seconds);
+            refresh.run();
+        });
         Ui.add(content, card, 12);
         if (empty) {
             LinearLayout intro = Ui.card(a);
-            Ui.add(intro, Ui.heading(a, "Make it your own"), 0);
-            Ui.add(intro, Ui.note(a, "Name a timer, choose its sound or build a series of timed rounds with rests in between."), 5);
-            Button add = Ui.primary(a, "Create a custom timer", () -> TimerEditor.show(a, null, refresh));
+            Ui.add(intro, Ui.heading(a, "Build a routine"), 0);
+            Ui.add(intro, Ui.note(a, "Try a warm-up, a workout and a cool-down. Choose a length for each stage, then repeat the sequence or run it once."), 5);
+            Button add = Ui.primary(a, "Create a custom timer", () -> TimerEditor.showRoutine(a, refresh));
             add.setEnabled(!store.allLocked());
             Ui.add(intro, add, 14);
             Ui.add(content, intro, 10);
@@ -107,22 +166,61 @@ final class TimerView {
         int side = Ui.dp(a, ready ? 54 : 72);
         row.addView(ring, new LinearLayout.LayoutParams(side, side));
         LinearLayout times = Ui.column(a);
-        TextView digits = Ui.label(a, "", ready ? 26 : 32, tint, true);
+        long length = ready ? t.totalDuration() : t.span;
+        TextView digits = Ui.label(a, "", length >= 3600000 ? 24 : ready ? 26 : 32, tint, true);
+        digits.setMaxLines(1);
+        float maxSize = digits.getTextSize();
+        digits.addOnLayoutChangeListener((v, l, top, r, b, ol, ot, or, ob) -> {
+            if (r - l != or - ol) fitDigits(digits, maxSize);
+        });
         digits.setFontFeatureSettings("tnum");
+        if (!ready && t.custom() && s.snoozes == 0)
+            Ui.add(times, Ui.label(a, t.phase(), 16, Ui.TEXT, true), 0);
         Ui.add(times, digits, 0);
-        String phase = t.rounds == 1 ? "" : ready ? t.rounds + " rounds" : s.snoozes > 0 ? "Snoozed"
-            : (t.resting ? "Rest after " : "Round ") + t.round + " of " + t.rounds;
-        String info = t.running ? "Ends " + DateFormat.getTimeFormat(a).format(new Date(t.deadline))
-            : t.paused ? "Remaining" : t.rounds > 1 && t.rest > 0 ? TimerState.format(t.rest) + " rest"
-            : s.looping ? "Alarm" : "Chime";
-        Ui.add(times, Ui.note(a, phase.isEmpty() ? info : phase + " · " + info), 2);
+        String info;
+        if (ready) {
+            info = t.custom() ? t.stepCount() + (t.stepCount() == 1 ? " stage" : " stages") : s.looping ? "Alarm" : "Chime";
+            if (t.rounds > 1) info += " · " + t.rounds + " rounds";
+        } else if (s.snoozes > 0) info = "Snooze remaining";
+        else if (t.custom()) info = "Stage " + (t.step + 1) + " of " + t.stepCount()
+            + (t.rounds > 1 ? " · Round " + t.round + "/" + t.rounds : "");
+        else info = t.rounds > 1 ? t.phase() : t.paused ? "Remaining" : "";
+        if (t.running && !t.hasNext()) info += (info.isEmpty() ? "" : " · ") + "Ends "
+            + DateFormat.getTimeFormat(a).format(new Date(t.deadline));
+        Ui.add(times, Ui.note(a, info), 2);
         Ui.share(row, times, 14);
         Ui.add(card, row, 9);
+        TextView total = null;
+        if (!ready) {
+            row.setOnClickListener(v -> TimerFocus.show(a, s, refresh));
+            if (t.hasNext()) {
+                Ui.add(card, Ui.note(a, "Next · " + t.nextPhase()), 8);
+                total = Ui.note(a, "");
+                Ui.add(card, total, 2);
+            }
+        } else if (t.custom()) {
+            StringBuilder sequence = new StringBuilder();
+            for (int i = 0; i < Math.min(3, t.steps.size()); i++) {
+                if (i > 0) sequence.append(" → ");
+                sequence.append(t.steps.get(i).name);
+            }
+            if (t.steps.size() > 3) sequence.append(" +").append(t.steps.size() - 3);
+            Ui.add(card, Ui.note(a, sequence.toString()), 8);
+        } else if (t.rounds > 1) {
+            Ui.add(card, Ui.note(a, TimerState.format(t.duration) + " each"
+                + (t.rest > 0 ? " · " + TimerState.format(t.rest) + " rest" : "")), 8);
+        }
+        final TextView totalLeft = total;
         Runnable tick = () -> {
-            long remaining = t.remaining(SystemClock.elapsedRealtime());
+            long elapsed = SystemClock.elapsedRealtime();
+            long remaining = ready ? t.totalDuration() : t.remaining(elapsed);
             String value = TimerState.format(remaining);
             if (!value.contentEquals(digits.getText())) digits.setText(value);
-            ring.setRemaining(remaining, t.span);
+            if (totalLeft != null) {
+                String text = TimerState.format(t.totalRemaining(elapsed)) + " total left";
+                if (!text.contentEquals(totalLeft.getText())) totalLeft.setText(text);
+            }
+            ring.setRemaining(remaining, ready ? remaining : t.span);
         };
         tick.run();
         if (t.running) meters.add(tick);
@@ -130,6 +228,7 @@ final class TimerView {
         LinearLayout controls = Ui.row(a);
         Button main = Ui.primary(a, ready ? "Start" : t.paused ? "Resume" : "Pause", () -> {
             if (t.running) Timers.pause(a, s); else Timers.start(a, s);
+            if (ready && t.running) a.revealTimer(s);
             refresh.run();
         });
         Ui.pad(main, 5, 9);
@@ -143,33 +242,56 @@ final class TimerView {
             Button add = Ui.button(a, "+1 min", () -> { Timers.adjust(a, s, 60000L); refresh.run(); });
             Ui.pad(add, 3, 9);
             Ui.share(controls, add, 6);
-            Ui.share(controls, Ui.button(a, "Reset", () -> {
-                if (store.signals.get(s.id) == s && s.state == Signal.WAITING) Timers.reset(a, s);
+            Ui.share(controls, t.hasNext() ? Ui.button(a, "Skip", () -> {
+                Timers.skip(a, s);
                 refresh.run();
-            }), 6);
+            }) : Ui.button(a, "Reset", () -> reset(s, false)), 6);
         }
         Ui.add(card, controls, 12);
         if (!ready) {
             LinearLayout more = Ui.row(a);
-            Ui.share(more, Ui.button(a, "Adjust time", () -> adjust(s)), 0);
+            Ui.share(more, Ui.button(a, "Focus display", () -> TimerFocus.show(a, s, refresh)), 0);
+            Ui.share(more, Ui.button(a, "Adjust time", () -> adjust(s)), 6);
             Ui.share(more, Ui.button(a, "More", () -> menu(s)), 6);
             Ui.add(card, more, 0);
         }
         Ui.add(parent, card, 10);
     }
 
+    private void reset(Signal s, boolean restart) {
+        String action = restart ? "Restart" : "Reset";
+        long session = s.anchor;
+        Backdrop.style(new AlertDialog.Builder(a).setTitle(action + " " + s.title + "?")
+            .setMessage(restart ? "Start again from the beginning." : "Stop this countdown and keep its saved settings.")
+            .setNegativeButton("Cancel", null).setPositiveButton(action, (d, which) -> {
+                if (store.signals.get(s.id) != s || s.state != Signal.WAITING || s.anchor != session) return;
+                if (restart) Timers.restart(a, s);
+                else Timers.reset(a, s);
+                refresh.run();
+            }).show());
+    }
+
     private void menu(Signal s) {
         Panel p = new Panel(a, s.title);
         TimerState t = s.timer;
-        p.text(TimerState.format(t.duration) + (t.rounds > 1 ? " × " + t.rounds + " rounds" : "")
-            + (t.rest > 0 ? " · " + TimerState.format(t.rest) + " rest" : "")
-            + (s.looping ? " · Alarm" : " · Chime"));
-        if (!Timers.ready(s)) p.text("Reset to edit the saved timer. Adjust time changes only the current countdown.");
+        p.text(t.description() + (s.looping ? " · Alarm" : " · Chime"));
+        if (!Timers.ready(s)) {
+            p.button("Restart from beginning", () -> { p.close(); reset(s, true); });
+            p.button("Reset to saved timer", () -> { p.close(); reset(s, false); });
+        }
+        p.edit(s.timerPinned ? "Unpin timer" : "Pin to top of saved timers", () -> {
+            p.close();
+            if (store.signals.get(s.id) != s) return;
+            s.timerPinned = !s.timerPinned;
+            store.saveSignals();
+            refresh.run();
+        });
         p.edit("Duplicate", () -> {
             p.close();
             if (store.signals.get(s.id) != s) return;
             Signal copy = s.copy();
             copy.timer.finished = 0;
+            copy.timerPinned = false;
             copy.title = s.title + " · Copy";
             if (Timers.save(a, null, copy, false)) refresh.run();
         });
@@ -180,6 +302,10 @@ final class TimerView {
             if (deleted != null) Toast.makeText(a, "Moved to Trash", Toast.LENGTH_SHORT).show();
             refresh.run();
         });
+        if (t.custom()) {
+            p.heading("Stages");
+            for (TimerState.Step stage : t.steps) p.text(TimerState.format(stage.duration) + " · " + stage.name);
+        }
         p.open();
     }
 
@@ -203,6 +329,15 @@ final class TimerView {
                     refresh.run();
                 });
         }
+    }
+
+    static void fitDigits(TextView digits, float maxSize) {
+        if (digits.getWidth() <= 0 || digits.length() == 0) return;
+        // Reserve room for the widest changing digits, including on Android 6.
+        String sample = digits.getText().toString().replaceAll("[0-9]", "8");
+        float width = digits.getPaint().measureText(sample);
+        if (width > 0) digits.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,
+            Math.min(maxSize, digits.getTextSize() * digits.getWidth() * .96f / width));
     }
 
     private static final class Ring extends View {

@@ -55,6 +55,9 @@ final class BackupData {
         number(source, app, "bankCap", 1, 10080);
         number(source, app, "productiveInterval", 1, 1440);
         number(source, app, "productiveReward", 1, 1440);
+        for (int i = 0; i < TimerQuick.COUNT; i++) {
+            number(source, app, TimerQuick.KEY + i, 1, (int)(TimerState.MAX_DURATION / 1000));
+        }
         for (String key : LISTS) {
             if (!source.has(key)) continue;
             JSONArray list = new JSONArray(source.getString(key));
@@ -196,6 +199,7 @@ final class BackupData {
             for (String key : group) edit.remove(key);
         }
         edit.remove("siteMode").remove("earnCap").remove("bankCap").remove("productiveInterval").remove("productiveReward");
+        for (int i = 0; i < TimerQuick.COUNT; i++) edit.remove(TimerQuick.KEY + i);
         // A local Trash item can still refer to an ID assigned after this backup.
         int nextId = preferences.getInt("next_signal_id", 1);
         if (nextId > app.optInt("next_signal_id", 1)) {

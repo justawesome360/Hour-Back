@@ -313,12 +313,20 @@ public final class MainActivity extends Activity {
                     if (signal.timer != null) {
                         TimerState t = signal.timer;
                         state.append(':').append(t.running).append(t.paused).append(t.resting)
-                            .append(t.round).append(':').append(t.elapsedEnd).append(':').append(t.span);
+                            .append(t.round).append(':').append(t.step).append(':').append(t.elapsedEnd)
+                            .append(':').append(t.span).append(':').append(t.deadline);
                     }
                 }
             }
         }
         return state.toString();
+    }
+
+    void revealTimer(Signal timer) {
+        if (tab == TIMERS) {
+            openedSignalId = timer.id;
+            scroll.scrollTo(0, 0);
+        }
     }
 
     private void render() {
@@ -331,6 +339,7 @@ public final class MainActivity extends Activity {
             toolbar.setBackground(null);
             PanelInk.bind(toolbar, style, false, 0, Ui.BACKGROUND);
         }
+        if (tab == TIMERS) timers.revealFinished();
         int previousY = scroll.getScrollY();
         renderedState = stateKey();
         content.removeAllViews();

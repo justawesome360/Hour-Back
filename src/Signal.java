@@ -16,6 +16,7 @@ final class Signal {
     String title = "";
     boolean alarm;
     TimerState timer;
+    boolean timerPinned;
     long dueAt;
     boolean notification = true;
     boolean popup;
@@ -181,7 +182,8 @@ final class Signal {
             .put("media_loop", mediaLoop).put("video_audio", videoAudio)
             .put("followup", followup).put("challenge", challenge).put("answer", answer)
             .put("early", early).put("test", test)
-            .put("timer", timer == null ? null : timer.toJson());
+            .put("timer", timer == null ? null : timer.toJson())
+            .put("timer_pinned", timer != null && timerPinned ? Boolean.TRUE : null);
     }
 
     private static int number(JSONObject item, String key, int fallback, int min, int max) {
@@ -248,6 +250,7 @@ final class Signal {
         s.test = item.optBoolean("test");
         if (item.has("timer")) {
             s.timer = TimerState.fromJson(item.optJSONObject("timer"));
+            s.timerPinned = item.optBoolean("timer_pinned");
             s.alarm = true;
             s.repeat = s.occurrence = s.randomMinutes = s.retryMinutes = s.stage = s.challenge = 0;
             s.dependency = s.usageMinutes = 0;

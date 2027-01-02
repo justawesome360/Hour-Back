@@ -63,7 +63,10 @@ final class Timers {
             return fail(a, "This timer has changed. Reopen it to edit.");
         if (startNow && !allowed(a, draft)) return false;
         draft.id = current == null ? store.allocateSignalId() : current.id;
-        if (current != null) draft.timer.finished = current.timer.finished;
+        if (current != null) {
+            draft.timer.finished = current.timer.finished;
+            draft.timerPinned = current.timerPinned;
+        }
         draft.resetOccurrence();
         draft.timer.reset();
         draft.dueAt = draft.anchor = 0;
@@ -76,6 +79,7 @@ final class Timers {
         store.signals.put(draft.id, draft);
         store.saveSignals();
         TimerNotice.update(a, draft);
+        if (startNow) a.revealTimer(draft);
         if (Alerts.lockScreenEnabled(store, draft)) {
             if (!Alerts.fullScreenAllowed(a)) Alerts.requestFullScreen(a);
             else if (!Alerts.channelCanPopUp(a)) {
@@ -86,18 +90,20 @@ final class Timers {
         return true;
     }
 
-    static void quick(MainActivity a, int minutes) {
-        if (Store.get(a).allLocked()) return;
-        String name = minutes + " min timer";
+    static void quickSeconds(MainActivity a, int seconds) {
+        if (Store.get(a).allLocked() || seconds < 1 || seconds > TimerState.MAX_DURATION / 1000) return;
+        String name = TimerQuick.label(seconds) + " timer";
         for (Signal s : Store.get(a).signals.values()) {
-            if (ready(s) && s.title.equals(name) && s.timer.duration == minutes * 60000L && s.timer.rounds == 1) {
+            if (ready(s) && !s.timer.custom() && s.title.equals(name)
+                    && s.timer.duration == seconds * 1000L && s.timer.rounds == 1) {
                 start(a, s);
+                if (s.timer.running) a.revealTimer(s);
                 return;
             }
         }
         Signal s = new Signal();
         s.title = name;
-        s.timer = new TimerState(minutes * 60000L, 1, 0);
+        s.timer = new TimerState(seconds * 1000L, 1, 0);
         s.alarm = s.looping = true;
         s.confirmSeconds = 0;
         save(a, null, s, true);
@@ -148,6 +154,13 @@ final class Timers {
         if (commit(c, s, previous, s.anchor)) TimerNotice.update(c, s);
     }
 
+    static void skip(Context c, Signal s) {
+        if (!waiting(c, s) || ready(s) || !s.timer.hasNext()) return;
+        TimerState previous = s.timer.copy();
+        if (s.timer.skip(System.currentTimeMillis(), SystemClock.elapsedRealtime(), boot(c))
+                && commit(c, s, previous, s.anchor)) TimerNotice.update(c, s);
+    }
+
     static void reset(Context c, Signal s) {
         if (Store.get(c).signals.get(s.id) != s) return;
         Alerts.cancel(c, s);
@@ -162,6 +175,14 @@ final class Timers {
     static boolean repeat(Context c, Signal s) {
         if (Store.get(c).signals.get(s.id) != s || s.state != Signal.FIRED || s.confirmSeconds != 0 || !allowed(c, s))
             return false;
+        return beginAgain(c, s, true);
+    }
+
+    static void restart(Context c, Signal s) {
+        if (waiting(c, s) && !ready(s) && allowed(c, s)) beginAgain(c, s, false);
+    }
+
+    private static boolean beginAgain(Context c, Signal s, boolean completed) {
         TimerState next = s.timer.copy();
         next.reset();
         long now = System.currentTimeMillis();
@@ -170,7 +191,7 @@ final class Timers {
         draft.resetOccurrence();
         draft.timer = next;
         if (!arm(c, draft)) return false;
-        Stats.event(c, "completed", s);
+        if (completed) Stats.event(c, "completed", s);
         s.resetOccurrence();
         s.timer = next;
         s.dueAt = next.deadline;
@@ -205,7 +226,7 @@ final class Timers {
             // On Android 12+ the exact alarm gives a background app permission
             // to start the playback service. Leave the final alert to it.
             if (Build.VERSION.SDK_INT >= 31 && !MainActivity.visible
-                    && current.timer.round == current.timer.rounds) return;
+                    && current.timer.totalRemaining(SystemClock.elapsedRealtime()) == 0) return;
             due(app, current);
         }, delay);
     }

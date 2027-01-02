@@ -7,7 +7,6 @@ import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
-import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -23,8 +22,9 @@ final class TimerEditor {
     private final Signal current;
     private final Runnable changed;
     private final DurationFields duration, rest;
+    private final TimerStepsEditor stages;
     private final EditText name, rounds, snooze, limit, confirm, fade, vibration;
-    private final CheckBox repeat, cue, progress, notification, popup, lockScreen, wake, unlimited;
+    private final CheckBox custom, repeat, cue, progress, notification, popup, lockScreen, wake, unlimited;
     private final Spinner sound;
     private final AlertSound selectedSound;
     private final AlertMedia.Editor media;
@@ -33,6 +33,11 @@ final class TimerEditor {
 
     static void show(MainActivity a, Signal current, Runnable changed) {
         new TimerEditor(a, current, changed);
+    }
+
+    static void showRoutine(MainActivity a, Runnable changed) {
+        TimerEditor editor = new TimerEditor(a, null, changed);
+        editor.custom.setChecked(true);
     }
 
     private TimerEditor(MainActivity a, Signal current, Runnable changed) {
@@ -47,29 +52,37 @@ final class TimerEditor {
         form.setPadding(gap, 0, gap, gap);
         ScrollView scroll = new ScrollView(a);
         scroll.addView(form);
-        duration = new DurationFields(form, t == null ? 300000L : t.duration, "");
-        LinearLayout quick = Ui.row(a);
-        for (int minutes : new int[]{1, 5, 10, 25}) {
-            Button set = Ui.button(a, minutes + " min", () -> duration.set(minutes * 60000L));
-            Ui.pad(set, 3, 6);
-            Ui.share(quick, set, minutes == 1 ? 0 : 5);
-        }
-        Ui.add(form, quick, 6);
+        custom = Forms.check(form, "Use custom stages", t != null && t.custom());
+        LinearLayout single = Ui.column(a);
+        Ui.add(form, single, 0);
+        duration = new DurationFields(single, t == null ? 300000L : t.duration, "");
+        TimerQuick.buttons(single, true, seconds -> duration.set(seconds * 1000L));
+        stages = new TimerStepsEditor(form, t);
         name = Forms.field(form, "Name", initial.title, false);
         name.setHint("e.g. Tea, stretching, study");
         repeat = Forms.check(form, "Repeat rounds", t != null && t.rounds > 1);
         LinearLayout intervals = Ui.column(a);
         Ui.add(form, intervals, 0);
         rounds = Forms.field(intervals, "Rounds", String.valueOf(t == null ? 2 : Math.max(2, t.rounds)), true);
-        Ui.add(intervals, Ui.heading(a, "Rest between rounds"), 10);
-        Ui.add(intervals, Ui.note(a, "Rounds start automatically. Leave the rest at zero for back-to-back rounds."), 4);
-        rest = new DurationFields(intervals, t == null ? 0 : t.rest, "Rest ");
-        cue = Forms.check(intervals, "Chime between stages", t == null || t.cue);
+        LinearLayout breaks = Ui.column(a);
+        Ui.add(intervals, breaks, 0);
+        Ui.add(breaks, Ui.heading(a, "Rest between rounds"), 10);
+        Ui.add(breaks, Ui.note(a, "Rounds start automatically. Leave the rest at zero for back-to-back rounds."), 4);
+        rest = new DurationFields(breaks, t == null ? 0 : t.rest, "Rest ");
+        cue = Forms.check(form, "Chime between stages", t == null || t.cue);
         TextView total = Ui.label(a, "", 15, Ui.MINT, true);
-        Ui.add(intervals, total, 6);
+        Ui.add(form, total, 6);
         Runnable summary = () -> {
-            long length = duration.read(false), pause = rest.read(false);
-            int n = number(rounds, 1, 99, false);
+            boolean sequence = custom.isChecked(), repeats = repeat.isChecked();
+            single.setVisibility(sequence ? View.GONE : View.VISIBLE);
+            stages.body.setVisibility(sequence ? View.VISIBLE : View.GONE);
+            intervals.setVisibility(repeats ? View.VISIBLE : View.GONE);
+            breaks.setVisibility(sequence ? View.GONE : View.VISIBLE);
+            cue.setVisibility(sequence || repeats ? View.VISIBLE : View.GONE);
+            total.setVisibility(sequence || repeats ? View.VISIBLE : View.GONE);
+            long length = sequence ? stages.duration() : duration.read(false);
+            int n = repeats ? number(rounds, 1, TimerState.MAX_ROUNDS, false) : 1;
+            long pause = !sequence && n > 1 ? rest.read(false) : 0;
             total.setText(length <= 0 || pause < 0 || n < 1 ? "" : "Total time · "
                 + TimerState.format(length * n + pause * (n - 1)));
         };
@@ -81,10 +94,15 @@ final class TimerEditor {
         duration.watch(watcher);
         rest.watch(watcher);
         rounds.addTextChangedListener(watcher);
+        stages.onChange(summary);
         summary.run();
-        intervals.setVisibility(repeat.isChecked() ? View.VISIBLE : View.GONE);
+        custom.setOnCheckedChangeListener((v, enabled) -> {
+            if (enabled) stages.initialize(duration.read(false), current == null);
+            summary.run();
+            if (enabled) Advanced.reveal(stages.body);
+        });
         repeat.setOnCheckedChangeListener((v, enabled) -> {
-            intervals.setVisibility(enabled ? View.VISIBLE : View.GONE);
+            summary.run();
             if (enabled) Advanced.reveal(rounds);
         });
         progress = Forms.check(form, "Show countdown notification", t == null || t.progress);
@@ -140,7 +158,8 @@ final class TimerEditor {
     }
 
     private void save(boolean startNow) {
-        long length = duration.read(true);
+        boolean sequence = custom.isChecked();
+        long length = sequence ? stages.duration() : duration.read(true);
         if (length < 0) return;
         if (length == 0) {
             duration.seconds.setError("Set a duration of at least one second.");
@@ -148,9 +167,9 @@ final class TimerEditor {
             Advanced.reveal(duration.seconds);
             return;
         }
-        int count = repeat.isChecked() ? number(rounds, 1, 99, true) : 1;
+        int count = repeat.isChecked() ? number(rounds, 1, TimerState.MAX_ROUNDS, true) : 1;
         if (count < 1) return;
-        long pause = count > 1 ? rest.read(true) : 0;
+        long pause = !sequence && count > 1 ? rest.read(true) : 0;
         if (pause < 0) return;
         if (!notification.isChecked() && !popup.isChecked()) {
             Toast.makeText(activity, "Choose a notification, a popup or both.", Toast.LENGTH_LONG).show();
@@ -159,11 +178,11 @@ final class TimerEditor {
         }
         Signal draft = new Signal();
         draft.alarm = true;
-        draft.timer = new TimerState(length, count, pause);
+        draft.timer = sequence ? stages.build(count) : new TimerState(length, count, pause);
         draft.timer.progress = progress.isChecked();
         draft.timer.cue = cue.isChecked();
         draft.title = name.getText().toString().trim();
-        if (draft.title.isEmpty()) draft.title = "Timer";
+        if (draft.title.isEmpty()) draft.title = sequence ? "Routine" : "Timer";
         draft.looping = sound.getSelectedItemPosition() == 1;
         draft.popup = popup.isChecked();
         draft.notification = notification.isChecked();
@@ -214,7 +233,7 @@ final class TimerEditor {
         }
     }
 
-    private static final class DurationFields {
+    static final class DurationFields {
         final EditText hours, minutes, seconds;
 
         DurationFields(LinearLayout form, long time, String prefix) {
